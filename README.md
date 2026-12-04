@@ -1,0 +1,168 @@
+# Mây & Len — Hệ thống Bán Len & Đồ Handmade Ứng dụng Đa CSDL NoSQL
+
+Hệ thống thương mại điện tử chuyên về len sợi, dụng cụ đan móc, bộ kit DIY và sản phẩm thủ công Đà Lạt, xây dựng hoàn toàn trên kiến trúc **Polyglot Persistence (4 hệ quản trị CSDL NoSQL — không dùng RDBMS làm CSDL chính)**.
+
+- **Học phần:** Cơ sở dữ liệu NoSQL — Khoa Công nghệ Thông tin, Trường Đại học Công Thương TP. Hồ Chí Minh (HUIT)
+- **Nhóm thực hiện:** Nhóm 26 — Đặng Thái Hòa (`2001230254`, Nhóm trưởng), Lê Sony (`2001230759`), Mai Thị Hạnh Quyên (`2001230744`)
+- **Giảng viên hướng dẫn:** Ngô Minh Anh Thư
+
+---
+
+## 1. Tính năng nổi bật
+
+- **Danh mục 20 sản phẩm đa hình (Polymorphic Pattern)** kèm ảnh chụp thực tế (`apps/web/public/images/products/`):
+  - **Len sợi (`yarn`):** Quản lý mã lô nhuộm (*Dye Lot*), thành phần sợi, trọng lượng và tồn kho nguyên tử theo từng biến thể (`$elemMatch` + `$inc`).
+  - **Đồ thủ công (`handmade`):** Biểu mẫu **Cá nhân hóa (Custom Options)** giới hạn tối đa 25 ký tự (thêu tên, phối màu, lời chúc).
+  - **Dụng cụ (`tool`) & Bộ tự đan móc (`diy_kit`):** Thông số kích cỡ kim, độ khó và thời gian hoàn thiện.
+- **Vòng đời đơn hàng 7 trạng thái & Phân quyền RBAC (`customer`, `artisan`, `admin`):**
+  - `pending` → `confirmed` → `crafting` → `ready_to_ship` → `shipping` → `delivered` (hoặc `cancelled`), lưu vết đầy đủ `statusHistory` và phân công thợ móc (`craftingAssignedTo`).
+  - Hỗ trợ thanh toán **COD** và **VNPAY QR**.
+- **Đánh giá sản phẩm theo Subset Pattern:** Nhúng 3 đánh giá mới nhất (`recentReviews` với `$push` / `$sort` / `$slice: 3`) trực tiếp trong tài liệu sản phẩm và đồng bộ điểm trung bình.
+- **4 MongoDB Aggregation Pipelines phục vụ quản trị:** Doanh thu & đơn hàng, thống kê sản phẩm/kho theo danh mục, top sản phẩm bán chạy và đồng bộ điểm đánh giá (`$merge`).
+
+---
+
+## 2. Kiến trúc Monorepo & Vai trò 4 Cơ sở dữ liệu NoSQL
+
+```text
+nosql-develop/
+├── apps/
+│   ├── web/                # Website khách hàng (Next.js, cổng 3000)
+│   ├── admin/              # Trang quản trị & điều phối chế tác (Next.js, cổng 3001)
+│   └── api/                # REST API trung tâm (NestJS, cổng 4000)
+├── packages/
+│   └── shared-types/       # Hợp đồng DTO, Zod schemas & tiện ích định dạng VND
+├── database-scripts/
+│   ├── mongodb/            # Chỉ mục (indexes/) & dữ liệu mẫu 4 danh mục, 20 sản phẩm (seed/catalog.json)
+│   ├── backup/             # Script sao lưu & khôi phục volume Docker
+│   └── migrations/         # Script chuẩn hóa tên collection/bảng
+├── docs/                   # Báo cáo tiểu luận chuẩn HUIT, đặc tả ứng dụng, sơ đồ & video demo
+├── scripts/                # Script kiểm tra tích hợp (verify-foundation.mjs)
+├── test/                   # Kiểm thử cấu trúc monorepo
+└── compose.yaml            # Docker Compose khởi chạy 4 CSDL NoSQL
+```
+
+| CSDL NoSQL | Phiên bản & Cổng | Vai trò trong hệ thống |
+| :--- | :--- | :--- |
+| **MongoDB** (Document) | `mongo:8.0` (`127.0.0.1:27018`) | Nguồn dữ liệu nghiệp vụ chính (`danh_muc`, `san_pham`, `nguoi_dung`, `don_hang`, `danh_gia`), tồn kho nguyên tử và 4 Aggregation Pipelines. |
+| **Redis** (Key-Value) | `redis:8.4-alpine` (`127.0.0.1:6379`) | Giỏ hàng tạm có TTL (`cart:guest:{sessionId}` 3 ngày, `cart:user:{userId}` 14 ngày) và cache chi tiết sản phẩm (`cache:product:{slug}` 30 phút). |
+| **Apache Cassandra** (Wide-Column) | `cassandra:5.0` (`127.0.0.1:9042`) | Nhật ký hành vi theo chuỗi thời gian (`handmade_activity.hoat_dong_nguoi_dung_theo_ngay`) với Partition Key & Clustering Key. |
+| **Neo4j** (Graph) | `neo4j:2025.11` (`127.0.0.1:7474 / 7687`) | Đồ thị quan hệ (`User`, `Product`, `Category` với cạnh `BELONGS_TO`, `VIEWED`, `PURCHASED`, `SIMILAR_TO`) phục vụ gợi ý sản phẩm. |
+
+> `apps/web` và `apps/admin` chỉ giao tiếp thông qua REST API của `apps/api` (`/api/v1`), không kết nối trực tiếp tới cơ sở dữ liệu.
+
+---
+
+## 3. Hướng dẫn cài đặt & Chạy nhanh
+
+### Yêu cầu môi trường
+- **Node.js** `>= 24` và **npm** `>= 11`
+- **Docker Desktop** (có Docker Compose)
+
+### Bước 1: Chuẩn bị mã nguồn & biến môi trường
+```powershell
+git clone https://github.com/sussyHoa/may-va-len-nosql.git
+cd may-va-len-nosql
+Copy-Item .env.example .env   # Trên macOS/Linux/WSL dùng: cp .env.example .env
+npm ci
+npm run build
+```
+
+### Bước 2: Khởi động 4 CSDL NoSQL
+Mở **Docker Desktop**, sau đó chạy:
+```powershell
+docker compose up -d --wait --wait-timeout 300
+docker compose ps
+```
+Đảm bảo cả 4 container (`mongodb`, `redis`, `cassandra`, `neo4j`) đều ở trạng thái **`healthy`**.
+
+### Bước 3: Khởi động 3 ứng dụng
+
+**Cách 1 — Chạy bản build sẵn (ổn định nhất cho demo/chấm bài trên Windows PowerShell):**
+Mở 3 tab PowerShell tại thư mục gốc dự án và chạy mỗi tab 1 lệnh:
+```powershell
+# Tab 1 — Backend API (cổng 4000)
+node --env-file=.env apps/api/dist/main.js
+
+# Tab 2 — Website khách hàng (cổng 3000)
+npm run start --workspace @handmade/web
+
+# Tab 3 — Trang quản trị (cổng 3001)
+npm run start --workspace @handmade/admin
+```
+
+**Cách 2 — Chạy chế độ phát triển đồng thời (Dev mode):**
+```bash
+node --env-file=.env ./node_modules/turbo/bin/turbo run dev --parallel --env-mode=loose
+```
+
+> Khi `apps/api` khởi động lần đầu, `CatalogBootstrapService` sẽ tự động nạp 4 danh mục và 20 sản phẩm mẫu từ `database-scripts/mongodb/seed/catalog.json` nếu collection `san_pham` chưa có dữ liệu.
+
+### Đường dẫn truy cập sau khi chạy
+- **Website khách hàng:** http://localhost:3000
+- **Trang quản trị (Admin & Artisan):** http://localhost:3001
+- **Kiểm tra sức khỏe 4 CSDL (Health API):** http://localhost:4000/api/v1/health/ready
+- **Neo4j Browser:** http://localhost:7474
+
+---
+
+## 4. Kiểm thử & Xác minh hệ thống
+
+```powershell
+# Kiểm tra kiểu tĩnh TypeScript toàn workspace (5 packages/apps)
+npm run typecheck
+
+# Chạy toàn bộ Unit Tests & Integration Tests (46 test cases)
+npm test
+
+# Kiểm tra cấu trúc monorepo
+node --test test/foundation-layout.test.mjs
+
+# Kiểm tra tích hợp trực tiếp trên cụm 4 CSDL đang chạy
+node scripts/verify-foundation.mjs
+```
+
+---
+
+## 5. Sao lưu & Bàn giao dữ liệu sang máy khác
+
+Trên máy nguồn (sau khi dừng 3 server ứng dụng):
+```bash
+bash database-scripts/backup/volumes.sh backup "$HOME/handmade-nosql-snapshot"
+```
+
+Trên máy đích (chạy trước lần đầu `docker compose up`, nhớ giữ `.env` khớp thông tin đăng nhập database và không commit `.env`/snapshot lên Git):
+```bash
+bash database-scripts/backup/volumes.sh restore "$HOME/handmade-nosql-snapshot"
+docker compose up -d --wait --wait-timeout 300
+```
+
+Nếu cần tạo chỉ mục MongoDB thủ công bằng `mongosh`:
+```bash
+docker exec -i handmade-nosql-mongodb-1 mongosh \
+  "mongodb://handmade_admin:handmade_dev_password@127.0.0.1:27017/handmade?authSource=admin" \
+  < database-scripts/mongodb/indexes/catalog-indexes.js
+```
+
+---
+
+## 6. Dừng hệ thống
+
+- Dừng 3 ứng dụng web: nhấn `Ctrl + C` ở từng cửa sổ terminal đang chạy.
+- Dừng 4 container CSDL nhưng **giữ nguyên toàn bộ dữ liệu**:
+```powershell
+docker compose stop
+```
+- Dừng và gỡ container (vẫn giữ named volumes):
+```powershell
+docker compose down
+```
+
+---
+
+## 7. Tài liệu & Sản phẩm nộp kèm (`docs/`)
+
+- **Báo cáo tiểu luận chuẩn HUIT 2023:** `docs/Bao_Cao_Do_An_NoSQL_May_Va_Len_Chuan_Tieu_Luan.docx`
+- **Tài liệu đặc tả ứng dụng (SRS/SDS):** `docs/Nhom_26_Dạc_Ta_Ung_Dung.docx`
+- **Video demo vận hành thực tế (HD 720p):** `docs/Demo_May_Va_Len_Full_NoSQL.mp4`
+- **Sơ đồ kiến trúc & ảnh chụp demo:** `docs/diagrams/`
