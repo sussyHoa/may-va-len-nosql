@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -531,10 +532,21 @@ export class NosqlLabService implements OnModuleDestroy {
     const filter = Types.ObjectId.isValid(userId)
       ? { _id: new Types.ObjectId(userId) }
       : { _id: userId as unknown as Types.ObjectId };
-    const res = await usersCol.updateOne(filter, { $set: { role } });
-    if (res.matchedCount === 0) {
+    const existing = await usersCol.findOne(filter);
+    if (!existing) {
       throw new NotFoundException('Không tìm thấy tài khoản người dùng');
     }
+    // Single-admin invariant: admin cannot be demoted or duplicated
+    if (String(existing['role']) === 'admin') {
+      throw new ForbiddenException('Không thể thay đổi vai trò của tài khoản Quản trị viên (Admin)');
+    }
+    if (role === 'admin') {
+      const adminCount = await usersCol.countDocuments({ role: 'admin' });
+      if (adminCount > 0) {
+        throw new ConflictException('Hệ thống chỉ cho phép duy nhất 1 tài khoản Quản trị viên (Admin)');
+      }
+    }
+    await usersCol.updateOne(filter, { $set: { role } });
     return { id: userId, role, updated: true };
   }
 

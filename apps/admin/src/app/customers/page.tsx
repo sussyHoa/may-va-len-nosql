@@ -38,10 +38,13 @@ export default function AdminCustomersPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role: nextRole }),
     });
-    if (res.ok) {
-      setFeedback(`Đã cập nhật vai trò của ${user.fullName} thành ${nextRole.toUpperCase()}.`);
-      await loadUsers();
+    const json = (await res.json().catch(() => ({}))) as { message?: string };
+    if (!res.ok) {
+      setFeedback(json.message ?? 'Không thể thay đổi vai trò.');
+      return;
     }
+    setFeedback(`Đã cập nhật vai trò của ${user.fullName} thành ${nextRole.toUpperCase()}.`);
+    await loadUsers();
   }
 
   const visible = users.filter((u) => (roleFilter ? u.role === roleFilter : true));
@@ -109,16 +112,21 @@ export default function AdminCustomersPage() {
                   {new Date(u.createdAt).toLocaleDateString('vi-VN')}
                 </td>
                 <td>
-                  <select
-                    aria-label={`Đổi quyền cho ${u.fullName}`}
-                    value={u.role}
-                    onChange={(e) => void handleRoleChange(u, e.target.value)}
-                    style={{ height: '34px', padding: '0 10px', borderRadius: '8px', border: '1px solid var(--line)' }}
-                  >
-                    <option value="customer">customer</option>
-                    <option value="artisan">artisan</option>
-                    <option value="admin">admin</option>
-                  </select>
+                  {u.role === 'admin' ? (
+                    <span className="muted" style={{ fontSize: '.82rem', fontWeight: 600 }}>
+                      Quản trị duy nhất (Cố định)
+                    </span>
+                  ) : (
+                    <select
+                      aria-label={`Đổi quyền cho ${u.fullName}`}
+                      value={u.role}
+                      onChange={(e) => void handleRoleChange(u, e.target.value)}
+                      style={{ height: '34px', padding: '0 10px', borderRadius: '8px', border: '1px solid var(--line)' }}
+                    >
+                      <option value="customer">customer</option>
+                      <option value="artisan">artisan</option>
+                    </select>
+                  )}
                 </td>
               </tr>
             ))}
