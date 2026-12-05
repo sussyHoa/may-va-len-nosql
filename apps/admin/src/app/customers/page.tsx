@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import type { AuthSession } from '@handmade/shared-types';
+import { getAdminSession, saveAdminSession } from '@/features/admin-session';
+import { StaffLogin } from '@/features/staff-login';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -15,12 +18,16 @@ interface AdminUserRow {
 }
 
 export default function AdminCustomersPage() {
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  async function loadUsers() {
-    const res = await fetch(`${API_BASE}/nosql-lab/users`, { cache: 'no-store' }).catch(() => null);
+  async function loadUsers(activeToken: string) {
+    const res = await fetch(`${API_BASE}/nosql-lab/users`, {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${activeToken}` },
+    }).catch(() => null);
     if (res?.ok) {
       const json = (await res.json()) as { items?: AdminUserRow[] };
       setUsers(json.items ?? []);
@@ -28,14 +35,33 @@ export default function AdminCustomersPage() {
   }
 
   useEffect(() => {
-    void loadUsers();
+    const saved = getAdminSession();
+    setSession(saved);
+    if (saved?.user.role === 'admin') {
+      void loadUsers(saved.accessToken);
+    }
   }, []);
+
+  if (!session || session.user.role !== 'admin') {
+    return (
+      <StaffLogin
+        onLogin={(next) => {
+          saveAdminSession(next);
+          setSession(next);
+          void loadUsers(next.accessToken);
+        }}
+      />
+    );
+  }
 
   async function handleRoleChange(user: AdminUserRow, nextRole: string) {
     setFeedback(null);
     const res = await fetch(`${API_BASE}/nosql-lab/users/${user.id}/role`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session!.accessToken}`,
+      },
       body: JSON.stringify({ role: nextRole }),
     });
     const json = (await res.json().catch(() => ({}))) as { message?: string };
@@ -44,7 +70,7 @@ export default function AdminCustomersPage() {
       return;
     }
     setFeedback(`Đã cập nhật vai trò của ${user.fullName} thành ${nextRole.toUpperCase()}.`);
-    await loadUsers();
+    await loadUsers(session!.accessToken);
   }
 
   const visible = users.filter((u) => (roleFilter ? u.role === roleFilter : true));

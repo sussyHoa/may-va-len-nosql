@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { formatVnd, type ProductSummary } from '@handmade/shared-types';
+import { getGuestSessionId, getMemberSession } from '@/features/commerce/storefront-session';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -72,13 +73,16 @@ const PALETTE_SWATCHES: PaletteSwatch[] = [
   { id: 'cocoa', name: 'Nâu cacao ấm', hex: '#A47551', dyeLot: 'LOT-2026-07B', productSlug: 'len-milk-cotton-125g' },
 ];
 
-function getOrCreateGuestSession(): string {
-  if (typeof window === 'undefined') return 'guest-studio-demo';
-  const existing = window.localStorage.getItem('may_len_guest_session');
-  if (existing) return existing;
-  const created = `guest-${Math.random().toString(36).slice(2, 10)}`;
-  window.localStorage.setItem('may_len_guest_session', created);
-  return created;
+function getStudioActor() {
+  const member = typeof window !== 'undefined' ? getMemberSession() : null;
+  const guestId = typeof window !== 'undefined' ? getGuestSessionId() : 'guest-studio-demo';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (member) headers.Authorization = `Bearer ${member.accessToken}`;
+  return {
+    actorId: member?.user.id ?? guestId,
+    ownerPath: member ? `user/${encodeURIComponent(member.user.id)}` : `guest/${encodeURIComponent(guestId)}`,
+    headers,
+  };
 }
 
 export interface YarnPaletteStudioProps {
@@ -155,10 +159,9 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
   async function handleAddComboToRedisCart() {
     setSubmitting(true);
     setFeedback(null);
-    const sessionId = getOrCreateGuestSession();
+    const actor = getStudioActor();
 
     try {
-      // Aggregate quantities by productSlug to keep Redis cart clean
       const qtyBySlug = new Map<string, number>();
       for (const line of skeinPlan) {
         qtyBySlug.set(line.productSlug, (qtyBySlug.get(line.productSlug) ?? 0) + line.quantity);
@@ -168,12 +171,9 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
       }
 
       for (const [slug, quantity] of qtyBySlug.entries()) {
-        await fetch(`${API_BASE}/carts/items`, {
+        await fetch(`${API_BASE}/carts/${actor.ownerPath}/items`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-session-id': sessionId,
-          },
+          headers: actor.headers,
           body: JSON.stringify({ productSlug: slug, quantity }),
         });
         await fetch(`${API_BASE}/nosql-lab/leaderboard/bump`, {
@@ -183,12 +183,11 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
         }).catch(() => undefined);
       }
 
-      // Record custom studio activity in Cassandra
-      await fetch(`${API_BASE}/activity-logs`, {
+      await fetch(`${API_BASE}/activity`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          actorId: sessionId,
+          actorId: actor.actorId,
           actionType: 'ADD_TO_CART',
           productSlug: skeinPlan[0]?.productSlug ?? 'len-milk-cotton-125g',
           metadata: {

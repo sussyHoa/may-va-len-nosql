@@ -11,6 +11,7 @@ import { Review, ReviewSchema } from '../reviews/review.schema.js';
 import { CartsModule } from '../carts/carts.module.js';
 import { CartsService } from '../carts/carts.service.js';
 import { ProductsModule } from '../products/products.module.js';
+import { VouchersModule } from '../vouchers/vouchers.module.js';
 import { RecommendationsModule } from '../recommendations/recommendations.module.js';
 import {
   NEO4J_RECOMMENDATION_GRAPH,
@@ -75,6 +76,7 @@ export class BestEffortOrderSideEffectsAdapter implements OrderSideEffectsPort {
     AuthModule,
     RedisModule,
     ProductsModule,
+    VouchersModule,
     CartsModule,
     ActivityLogsModule,
     RecommendationsModule,

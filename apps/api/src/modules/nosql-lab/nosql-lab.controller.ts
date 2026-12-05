@@ -1,9 +1,13 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { AuthService } from '../auth/auth.service.js';
 import { NosqlLabService } from './nosql-lab.service.js';
 
 @Controller('nosql-lab')
 export class NosqlLabController {
-  constructor(private readonly nosqlLabService: NosqlLabService) {}
+  constructor(
+    private readonly nosqlLabService: NosqlLabService,
+    @Inject(AuthService) private readonly auth: AuthService,
+  ) {}
 
   @Get('overview')
   async getOverview() {
@@ -16,7 +20,8 @@ export class NosqlLabController {
   }
 
   @Delete('redis/cache')
-  async flushCache() {
+  async flushCache(@Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.nosqlLabService.flushRedisProductCache();
   }
 
@@ -37,12 +42,16 @@ export class NosqlLabController {
   }
 
   @Post('flash-sale/claim')
-  async claimFlashSale(@Body() body: { slug?: string }) {
-    return this.nosqlLabService.claimFlashSale(body.slug ?? '');
+  async claimFlashSale(@Body() body: { slug?: string; actorId?: string }) {
+    return this.nosqlLabService.claimFlashSale(body.slug ?? '', body.actorId);
   }
 
   @Post('flash-sale/reset')
-  async resetFlashSale(@Body() body: { slug?: string; slots?: number; ttlHours?: number }) {
+  async resetFlashSale(
+    @Body() body: { slug?: string; slots?: number; ttlHours?: number },
+    @Headers('authorization') authorization?: string,
+  ) {
+    this.auth.authenticate(authorization, 'admin');
     return this.nosqlLabService.resetFlashSaleSlot(
       body.slug ?? '',
       body.slots,
@@ -69,13 +78,19 @@ export class NosqlLabController {
   }
 
   @Get('users')
-  async listUsers() {
+  async listUsers(@Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     const items = await this.nosqlLabService.listUsersSummary();
     return { items };
   }
 
   @Patch('users/:id/role')
-  async updateUserRole(@Param('id') id: string, @Body() body: { role?: string }) {
+  async updateUserRole(
+    @Param('id') id: string,
+    @Body() body: { role?: string },
+    @Headers('authorization') authorization?: string,
+  ) {
+    this.auth.authenticate(authorization, 'admin');
     return this.nosqlLabService.updateUserRole(id, body.role ?? '');
   }
 }

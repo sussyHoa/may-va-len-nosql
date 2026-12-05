@@ -255,7 +255,7 @@ export class NosqlLabService implements OnModuleDestroy {
     return { engine: 'redis-atomic-decr', items: deals };
   }
 
-  async claimFlashSale(slug: string): Promise<{
+  async claimFlashSale(slug: string, actorId?: string): Promise<{
     claimed: boolean;
     slug: string;
     remainingSlots: number;
@@ -270,6 +270,15 @@ export class NosqlLabService implements OnModuleDestroy {
     const product = await this.productsRepository.findBySlug(slug);
     if (!product) {
       throw new BadRequestException('Không tìm thấy sản phẩm Flash Sale');
+    }
+
+    if (actorId && actorId.trim()) {
+      const claimGuardKey = `flashsale:claimed:${slug}:${actorId.trim()}`;
+      await this.redisStore.initCounterIfMissing?.(claimGuardKey, 1, FLASH_SALE_TTL_SECONDS);
+      const guard = await this.redisStore.decrIfPositive?.(claimGuardKey);
+      if (guard && !guard.ok) {
+        throw new ConflictException('Bạn đã giữ suất ưu đãi cho sản phẩm này rồi');
+      }
     }
 
     const redisKey = `flashsale:slot:${slug}`;

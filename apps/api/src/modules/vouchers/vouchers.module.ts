@@ -5,6 +5,8 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  Inject,
   Injectable,
   Module,
   NotFoundException,
@@ -15,6 +17,8 @@ import {
 } from '@nestjs/common';
 import { InjectModel, MongooseModule } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import { AuthModule } from '../auth/auth.module.js';
+import { AuthService } from '../auth/auth.service.js';
 import { Voucher, type VoucherDocument, VoucherSchema } from './voucher.schema.js';
 
 export interface VoucherDto {
@@ -213,11 +217,20 @@ export class VouchersService {
       finalTotalVnd: Math.max(0, safeSubtotal - discountVnd),
     };
   }
+
+  async incrementUsedCount(codeInput: string): Promise<void> {
+    const normalized = codeInput.trim().toUpperCase();
+    if (!normalized) return;
+    await this.voucherModel.updateOne({ code: normalized }, { $inc: { usedCount: 1 } }).exec();
+  }
 }
 
 @Controller('vouchers')
 export class VouchersController {
-  constructor(private readonly vouchersService: VouchersService) {}
+  constructor(
+    private readonly vouchersService: VouchersService,
+    @Inject(AuthService) private readonly auth: AuthService,
+  ) {}
 
   @Get()
   async list(@Query('activeOnly') activeOnly?: string) {
@@ -226,17 +239,20 @@ export class VouchersController {
   }
 
   @Post()
-  async create(@Body() body: Record<string, unknown>) {
+  async create(@Body() body: Record<string, unknown>, @Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.vouchersService.create(body as Parameters<VouchersService['create']>[0]);
   }
 
   @Patch(':id/toggle')
-  async toggle(@Param('id') id: string) {
+  async toggle(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.vouchersService.toggleActive(id);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.vouchersService.remove(id);
   }
 
@@ -247,7 +263,7 @@ export class VouchersController {
 }
 
 @Module({
-  imports: [MongooseModule.forFeature([{ name: Voucher.name, schema: VoucherSchema }])],
+  imports: [AuthModule, MongooseModule.forFeature([{ name: Voucher.name, schema: VoucherSchema }])],
   controllers: [VouchersController],
   providers: [VouchersService],
   exports: [VouchersService],

@@ -2,8 +2,8 @@ import {
   BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers,
   Inject, Injectable, Module, NotFoundException, Param, Patch, Post,
 } from '@nestjs/common';
-import { InjectModel, MongooseModule } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { InjectConnection, InjectModel, MongooseModule } from '@nestjs/mongoose';
+import type { Connection, Model } from 'mongoose';
 import {
   CategoryTemplateSchema, CreateCategoryInputSchema, type CategorySummary, type CreateCategoryInput,
 } from '@handmade/shared-types';
@@ -36,6 +36,8 @@ export class MongooseCategoriesRepository implements CategoriesRepositoryPort {
   constructor(
     @InjectModel(Category.name)
     private readonly categoryModel: Model<CategoryDocument>,
+    @InjectConnection()
+    private readonly connection: Connection,
   ) {}
 
   async findAll(): Promise<CategorySummary[]> {
@@ -71,6 +73,10 @@ export class MongooseCategoriesRepository implements CategoriesRepositoryPort {
   }
 
   async deleteBySlug(slug: string): Promise<{ deleted: boolean }> {
+    const productCount = await this.connection.collection('san_pham').countDocuments({ categorySlug: slug });
+    if (productCount > 0) {
+      throw new ConflictException(`Không thể xóa danh mục đang có ${productCount} sản phẩm`);
+    }
     const res = await this.categoryModel.findOneAndDelete({ slug }).exec();
     if (!res) throw new NotFoundException('Không tìm thấy danh mục');
     return { deleted: true };

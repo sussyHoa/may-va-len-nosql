@@ -19,6 +19,7 @@ import {
   FREE_SHIPPING_THRESHOLD_VND,
   STANDARD_SHIPPING_FEE_VND,
 } from '../carts/carts.service.js';
+import { VouchersService } from '../vouchers/vouchers.module.js';
 import { ORDERS_REPOSITORY, type OrdersRepositoryPort } from './orders.repository.js';
 
 export const ORDER_SIDE_EFFECTS_PORT = Symbol('ORDER_SIDE_EFFECTS_PORT');
@@ -35,6 +36,9 @@ export class OrdersService {
     @Optional()
     @Inject(ORDER_SIDE_EFFECTS_PORT)
     private readonly sideEffects?: OrderSideEffectsPort,
+    @Optional()
+    @Inject(VouchersService)
+    private readonly vouchersService?: VouchersService,
   ) {}
 
   async placeOrder(rawInput: unknown): Promise<OrderDetail> {
@@ -111,13 +115,20 @@ export class OrdersService {
       const subtotalVnd = snapshotItems.reduce((sum, item) => sum + item.lineTotalVnd, 0);
       const shippingFeeVnd =
         subtotalVnd >= FREE_SHIPPING_THRESHOLD_VND ? 0 : STANDARD_SHIPPING_FEE_VND;
+      let discountVnd = 0;
       if (input.voucherCode) {
-        claimedVoucher = Boolean(input.userId &&
-          await this.ordersRepository.claimVoucher?.(input.userId, input.voucherCode, orderCode));
-        if (!claimedVoucher) throw new ConflictException('Voucher không còn hiệu lực hoặc không thuộc tài khoản này');
+        if (input.voucherCode.startsWith('REV-')) {
+          claimedVoucher = Boolean(input.userId &&
+            await this.ordersRepository.claimVoucher?.(input.userId, input.voucherCode, orderCode));
+          if (!claimedVoucher) throw new ConflictException('Voucher không còn hiệu lực hoặc không thuộc tài khoản này');
+          discountVnd = Math.floor(subtotalVnd / 10);
+        } else if (this.vouchersService) {
+          const check = await this.vouchersService.validate(input.voucherCode, subtotalVnd);
+          if (!check.valid) throw new ConflictException(check.message);
+          discountVnd = check.discountVnd;
+        }
       }
-      const discountVnd = claimedVoucher ? Math.floor(subtotalVnd / 10) : 0;
-      const totalVnd = subtotalVnd - discountVnd + shippingFeeVnd;
+      const totalVnd = Math.max(0, subtotalVnd - discountVnd + shippingFeeVnd);
       const nowIso = new Date().toISOString();
 
       committedOrder = await this.ordersRepository.createOrder({
@@ -166,6 +177,10 @@ export class OrdersService {
         throw new AggregateError([error, ...failures], 'Không thể hoàn toàn bộ tồn kho sau lỗi đặt hàng');
       }
       throw error;
+    }
+
+    if (input.voucherCode && !input.voucherCode.startsWith('REV-') && this.vouchersService) {
+      await this.vouchersService.incrementUsedCount(input.voucherCode).catch(() => undefined);
     }
 
     // Best-effort secondary updates (Redis cart cleanup, Cassandra log, Neo4j PURCHASED edge)

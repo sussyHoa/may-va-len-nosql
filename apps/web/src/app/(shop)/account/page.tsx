@@ -1,7 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { formatVnd, type OrderDetail, type ProductSummary } from '@handmade/shared-types';
+import { formatVnd, type AuthSession, type OrderDetail, type ProductSummary } from '@handmade/shared-types';
+import {
+  clearMemberSession,
+  getGuestSessionId,
+  getMemberSession,
+  saveMemberSession,
+} from '@/features/commerce/storefront-session';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -23,12 +29,7 @@ interface StoredUser {
 }
 
 function getGuestActorId(): string {
-  if (typeof window === 'undefined') return 'guest-default';
-  const existing = window.localStorage.getItem('may_len_guest_session');
-  if (existing) return existing;
-  const created = `guest-${Math.random().toString(36).slice(2, 10)}`;
-  window.localStorage.setItem('may_len_guest_session', created);
-  return created;
+  return typeof window === 'undefined' ? 'guest-default' : getGuestSessionId();
 }
 
 export default function AccountPage() {
@@ -73,19 +74,14 @@ export default function AccountPage() {
   }
 
   useEffect(() => {
-    const savedToken = window.localStorage.getItem('may_len_access_token');
-    const savedUserRaw = window.localStorage.getItem('may_len_user');
-    let parsedUser: StoredUser | null = null;
-    if (savedUserRaw) {
-      try {
-        parsedUser = JSON.parse(savedUserRaw) as StoredUser;
-      } catch {
-        parsedUser = null;
-      }
+    const member = getMemberSession();
+    if (member) {
+      setToken(member.accessToken);
+      setUser(member.user);
+      void loadSharedData(member.user, member.accessToken);
+    } else {
+      void loadSharedData(null, null);
     }
-    setToken(savedToken);
-    setUser(parsedUser);
-    void loadSharedData(parsedUser, savedToken);
   }, []);
 
   async function handleAuthSubmit(e: React.FormEvent) {
@@ -113,8 +109,7 @@ export default function AccountPage() {
         setFeedback(msg ?? 'Thông tin đăng nhập chưa chính xác.');
         return;
       }
-      window.localStorage.setItem('may_len_access_token', json.accessToken);
-      window.localStorage.setItem('may_len_user', JSON.stringify(json.user));
+      saveMemberSession(json as AuthSession);
       setToken(json.accessToken);
       setUser(json.user);
       setFeedback(`Xin chào ${json.user.fullName}! Bạn đã đăng nhập thành công.`);
@@ -127,8 +122,7 @@ export default function AccountPage() {
   }
 
   function handleLogout() {
-    window.localStorage.removeItem('may_len_access_token');
-    window.localStorage.removeItem('may_len_user');
+    clearMemberSession();
     setToken(null);
     setUser(null);
     setOrders([]);

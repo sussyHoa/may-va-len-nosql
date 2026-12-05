@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { formatVnd } from '@handmade/shared-types';
+import { formatVnd, type AuthSession } from '@handmade/shared-types';
+import { getAdminSession, saveAdminSession } from '@/features/admin-session';
+import { StaffLogin } from '@/features/staff-login';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -31,6 +33,7 @@ interface FlashSaleItem {
 }
 
 export default function AdminMarketingPage() {
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [vouchers, setVouchers] = useState<VoucherDto[]>([]);
   const [flashDeals, setFlashDeals] = useState<FlashSaleItem[]>([]);
   const [code, setCode] = useState('');
@@ -56,15 +59,30 @@ export default function AdminMarketingPage() {
   }
 
   useEffect(() => {
+    setSession(getAdminSession());
     void refreshAll();
   }, []);
+
+  if (!session || session.user.role !== 'admin') {
+    return (
+      <StaffLogin
+        onLogin={(next) => {
+          saveAdminSession(next);
+          setSession(next);
+        }}
+      />
+    );
+  }
 
   async function handleCreateVoucher(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
     const res = await fetch(`${API_BASE}/vouchers`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session!.accessToken}`,
+      },
       body: JSON.stringify({
         code,
         description,
@@ -85,12 +103,18 @@ export default function AdminMarketingPage() {
   }
 
   async function handleToggleVoucher(id: string) {
-    await fetch(`${API_BASE}/vouchers/${id}/toggle`, { method: 'PATCH' });
+    await fetch(`${API_BASE}/vouchers/${id}/toggle`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${session!.accessToken}` },
+    });
     await refreshAll();
   }
 
   async function handleDeleteVoucher(id: string) {
-    await fetch(`${API_BASE}/vouchers/${id}`, { method: 'DELETE' });
+    await fetch(`${API_BASE}/vouchers/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session!.accessToken}` },
+    });
     setFeedback('Đã xóa mã giảm giá.');
     await refreshAll();
   }
@@ -98,7 +122,10 @@ export default function AdminMarketingPage() {
   async function handleResetFlashSale(deal: FlashSaleItem) {
     const res = await fetch(`${API_BASE}/nosql-lab/flash-sale/reset`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session!.accessToken}`,
+      },
       body: JSON.stringify({ slug: deal.slug, slots: deal.totalSlots, ttlHours: 6 }),
     });
     if (res.ok) {

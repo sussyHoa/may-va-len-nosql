@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { formatVnd } from '@handmade/shared-types';
+import { getAdminSession } from '@/features/admin-session';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -129,7 +130,15 @@ export default function NosqlLabPage() {
 
   async function handleFlushCache() {
     setNotice(null);
-    const res = await fetch(`${API_BASE}/nosql-lab/redis/cache`, { method: 'DELETE' });
+    const admin = getAdminSession();
+    const res = await fetch(`${API_BASE}/nosql-lab/redis/cache`, {
+      method: 'DELETE',
+      headers: admin ? { Authorization: `Bearer ${admin.accessToken}` } : undefined,
+    });
+    if (res.status === 401 || res.status === 403) {
+      setNotice('Cần đăng nhập tài khoản Quản trị viên (Admin) để xóa Cache Redis.');
+      return;
+    }
     if (res.ok) {
       const json = (await res.json()) as { deletedCount: number };
       setNotice(`Đã xóa ${json.deletedCount} key cache sản phẩm (cache:*) khỏi Redis.`);
