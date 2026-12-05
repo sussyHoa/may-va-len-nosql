@@ -1,43 +1,56 @@
 import type { Metadata } from 'next';
+import { Be_Vietnam_Pro, Plus_Jakarta_Sans } from 'next/font/google';
 import React from 'react';
 import './globals.css';
 
+const bodyFont = Be_Vietnam_Pro({
+  subsets: ['latin', 'vietnamese'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-body',
+  display: 'swap',
+});
+
+const headingFont = Plus_Jakarta_Sans({
+  subsets: ['latin', 'vietnamese'],
+  weight: ['600', '700', '800'],
+  variable: '--font-heading',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'Mây & Len — Chạm vào điều dịu dàng',
-  description: 'Cửa hàng len sợi, bộ kit DIY và sản phẩm thủ công đầy sắc màu từ Đà Lạt.',
+  title: 'Mây & Len — Cửa hàng Len sợi & Đồ thủ công Đà Lạt',
+  description:
+    'Len sợi tuyển chọn, bộ kit DIY và sản phẩm đan móc thủ công Đà Lạt — vận hành trên kiến trúc đa cơ sở dữ liệu NoSQL.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi">
+    <html lang="vi" className={`${bodyFont.variable} ${headingFont.variable}`}>
       <body>
         <a className="skip-link" href="#main-content">
           Bỏ qua đến nội dung chính
         </a>
+
         <div className="announcement">
           <span>
             Miễn phí vận chuyển đơn từ <strong>499.000đ</strong>
           </span>
-          <span className="desktop-only">•</span>
-          <span className="desktop-only">Đổi màu miễn phí trong 7 ngày</span>
+          <span className="desktop-only" aria-hidden="true">•</span>
+          <span className="desktop-only">Cam kết đồng bộ mã lô nhuộm (Dye Lot) &amp; Đổi màu trong 7 ngày</span>
         </div>
+
         <header className="site-header">
           <div className="container nav">
             <a className="logo" href="/" aria-label="Mây và Len - Trang chủ">
-              <span className="logo-mark">
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                >
-                  <path d="M4 13c0-4 3.3-7 7.4-7 3.7 0 6.6 2.3 7.5 5.5.8 2.8-.2 5.6-2.5 7.2-2.5 1.7-6.4 1.8-9 .2C5.2 17.6 4 15.6 4 13Z" />
-                  <path d="M7 9c2.8 1.7 5.6 4.4 7.7 8M5.2 12.2c4.6.3 8.6 1.7 11.8 4.2M9.6 6.4c-.2 3.8.7 7.8 2.8 12" />
+              <span className="logo-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M5.5 9.5c4.5 1 8.5 3.5 11.5 7.5M8.5 4.2c1.5 4.5 2 9.5 1 15.2M15.5 4.2c-2 4-5.5 7-10.5 8.5" />
                 </svg>
               </span>
               <span>Mây &amp; Len</span>
             </a>
+
             <nav className="nav-links" aria-label="Điều hướng chính">
               <a className="nav-link" href="/">
                 Trang chủ
@@ -46,21 +59,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 Sản phẩm
               </a>
               <a className="nav-link" href="/studio">
-                🎨 Xưởng phối len
+                Xưởng phối len
               </a>
               <a className="nav-link" href="/#flash-sale">
-                ⚡ Flash Sale
-              </a>
-              <a className="nav-link" href="/#story">
-                Chuyện nhà Mây
+                Flash Sale
               </a>
             </nav>
+
             <div className="nav-actions">
-              <a className="btn btn-outline" href="/products">
-                Khám phá kho len
-              </a>
-              <a className="btn btn-primary" href="/cart">
-                Giỏ hàng &amp; Đơn hàng
+              <a className="btn btn-primary btn-sm" href="/cart">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="9" cy="20" r="1.5" />
+                  <circle cx="18" cy="20" r="1.5" />
+                  <path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.8a1 1 0 0 0 1-.8L21 8H7" />
+                </svg>
+                Giỏ hàng
               </a>
             </div>
           </div>
@@ -75,35 +88,41 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <div className="footer-grid">
               <div className="footer-brand">
                 <a className="logo" href="/">
-                  <span className="logo-mark">🧶</span>
+                  <span className="logo-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M5.5 9.5c4.5 1 8.5 3.5 11.5 7.5M8.5 4.2c1.5 4.5 2 9.5 1 15.2" />
+                    </svg>
+                  </span>
                   <span>Mây &amp; Len</span>
                 </a>
                 <p>
-                  Len mềm, ý tưởng xinh và những món đồ thủ công được gửi đi bằng tất cả sự dịu
-                  dàng.
+                  Len sợi chọn lọc, bộ kit tự đan và đồ thủ công Đà Lạt được hoàn thiện tỉ mỉ theo
+                  từng đơn đặt hàng.
                 </p>
               </div>
               <div className="footer-col">
-                <h3>Mua sắm</h3>
+                <h3>Danh mục</h3>
                 <a href="/products?category=len-soi">Len sợi</a>
                 <a href="/products?category=bo-kit-diy">Bộ kit DIY</a>
                 <a href="/products?category=handmade">Đồ handmade</a>
-                <a href="/products?category=dung-cu">Dụng cụ</a>
+                <a href="/products?category=dung-cu">Dụng cụ đan móc</a>
               </div>
               <div className="footer-col">
-                <h3>Hỗ trợ</h3>
-                <a href="/products">Hướng dẫn chọn len</a>
-                <a href="/products">Đổi màu trong 7 ngày</a>
+                <h3>Trải nghiệm</h3>
+                <a href="/studio">Xưởng phối len tự động</a>
+                <a href="/#flash-sale">Flash Sale giờ vàng</a>
+                <a href="/cart">Giỏ hàng &amp; Theo dõi đơn</a>
               </div>
               <div className="footer-col">
-                <h3>Ghé tiệm</h3>
+                <h3>Liên hệ</h3>
                 <a href="/products">24 Trần Phú, Đà Lạt</a>
                 <a href="mailto:hello@mayvalen.vn">hello@mayvalen.vn</a>
               </div>
             </div>
             <div className="footer-bottom">
-              <span>© 2026 Mây &amp; Len. Thiết kế bằng nhiều yêu thương.</span>
-              <span>MongoDB • Redis • Cassandra • Neo4j</span>
+              <span>© 2026 Mây &amp; Len — Nhóm 26 HUIT.</span>
+              <span>Polyglot NoSQL: MongoDB • Redis • Cassandra • Neo4j</span>
             </div>
           </div>
         </footer>

@@ -68,14 +68,14 @@ export function AdminOrdersManager({
               className={viewMode === 'table' ? 'btn btn-primary' : 'mini-btn'}
               onClick={() => setViewMode('table')}
             >
-              📋 Dạng bảng
+              Dạng bảng
             </button>
             <button
               type="button"
               className={viewMode === 'kanban' ? 'btn btn-primary' : 'mini-btn'}
               onClick={() => setViewMode('kanban')}
             >
-              🧶 Kanban Xưởng (7 trạng thái)
+              Kanban Xưởng (7 trạng thái)
             </button>
             <select
               className="admin-search"
@@ -171,7 +171,7 @@ export function AdminOrdersManager({
                                 color: '#9a3412',
                               }}
                             >
-                              🧶 Thợ: <strong>{order.craftingAssignedTo.artisanName}</strong>
+                              Thợ phụ trách: <strong>{order.craftingAssignedTo.artisanName}</strong>
                             </div>
                           ) : null}
                           {customItems.length > 0 ? (
@@ -184,7 +184,7 @@ export function AdminOrdersManager({
                                 color: '#1e3a8a',
                               }}
                             >
-                              ✨ Cá nhân hóa:{' '}
+                              Cá nhân hóa:{' '}
                               {customItems
                                 .map((it) => it.customOptions?.engravedName || it.customOptions?.note)
                                 .filter(Boolean)

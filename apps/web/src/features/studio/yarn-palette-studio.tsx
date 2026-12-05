@@ -202,7 +202,7 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
       }).catch(() => undefined);
 
       setFeedback(
-        `✅ Đã thêm trọn bộ ${totalSkeins} cuộn len (đồng bộ Dye Lot)${includeHook && hookProduct ? ` + ${hookProduct.name}` : ''} vào giỏ hàng Redis!`,
+        `Đã thêm trọn bộ ${totalSkeins} cuộn len (đồng bộ Dye Lot)${includeHook && hookProduct ? ` + ${hookProduct.name}` : ''} vào giỏ hàng.`,
       );
     } catch (error) {
       setFeedback((error as Error).message);
@@ -482,8 +482,8 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
             style={{ width: '100%', justifyContent: 'center', padding: '14px 20px', fontSize: '1rem' }}
           >
             {submitting
-              ? 'Đang thêm vào giỏ Redis...'
-              : '🧶 Thêm trọn bộ nguyên liệu vào giỏ Redis (1 click)'}
+              ? 'Đang thêm vào giỏ hàng...'
+              : 'Thêm trọn bộ nguyên liệu vào giỏ hàng (1 click)'}
           </button>
         </div>
       </div>

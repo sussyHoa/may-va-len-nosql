@@ -105,7 +105,6 @@ export function FlashSaleLeaderboard() {
         return;
       }
 
-      // Add claimed deal directly to Redis cart
       const sessionId = getOrCreateGuestSession();
       await fetch(`${API_BASE}/carts/items`, {
         method: 'POST',
@@ -113,14 +112,11 @@ export function FlashSaleLeaderboard() {
           'Content-Type': 'application/json',
           'x-session-id': sessionId,
         },
-        body: JSON.stringify({
-          productSlug: deal.slug,
-          quantity: 1,
-        }),
+        body: JSON.stringify({ productSlug: deal.slug, quantity: 1 }),
       }).catch(() => undefined);
 
       setNotice(
-        `⚡ Đã săn thành công "${deal.name}" giá ${formatVnd(deal.salePriceVnd)} (Redis atomic DECR còn ${claimData.remainingSlots} suất) và thêm vào giỏ hàng!`,
+        `Đã giữ suất ưu đãi "${deal.name}" (${formatVnd(deal.salePriceVnd)}, còn ${claimData.remainingSlots} suất) và thêm vào giỏ hàng.`,
       );
       await loadLiveRedisData();
     } catch (error) {
@@ -136,49 +132,32 @@ export function FlashSaleLeaderboard() {
 
   return (
     <section className="section" id="flash-sale">
-      <div className="container" style={{ display: 'grid', gap: '36px' }}>
-        {/* Flash Sale Block (Redis Atomic Counter + TTL) */}
-        <div
-          className="surface"
-          style={{
-            padding: '28px',
-            borderRadius: 'var(--radius-lg)',
-            border: '2px solid rgba(236, 104, 71, 0.28)',
-            background:
-              'linear-gradient(135deg, rgba(255,244,233,0.92) 0%, rgba(255,255,255,0.98) 100%)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '16px',
-              marginBottom: '20px',
-            }}
-          >
+      <div className="container" style={{ display: 'grid', gap: '56px' }}>
+        {/* Clean Flash Sale Block */}
+        <div>
+          <div className="section-head">
             <div>
-              <span className="eyebrow">⚡ Redis Atomic DECR • Chống bán vượt suất</span>
-              <h2 style={{ margin: '4px 0 0' }}>Flash Sale Khung Giờ Vàng</h2>
+              <span className="eyebrow">Ưu đãi giới hạn • Cập nhật thời gian thực</span>
+              <h2>Flash Sale khung giờ vàng</h2>
             </div>
             <div
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '10px',
-                padding: '10px 18px',
+                padding: '9px 16px',
                 borderRadius: '999px',
-                background: '#1b365d',
+                background: 'var(--ink)',
                 color: '#fff',
-                fontWeight: 800,
+                fontSize: '.86rem',
+                fontWeight: 600,
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              <span>Kết thúc sau (Redis TTL):</span>
-              <span style={{ color: '#ffd166', fontSize: '1.08rem' }}>
+              <span style={{ opacity: 0.78 }}>Kết thúc sau</span>
+              <strong style={{ color: '#fde68a', fontSize: '.98rem' }}>
                 {formatCountdown(countdown)}
-              </span>
+              </strong>
             </div>
           </div>
 
@@ -186,18 +165,19 @@ export function FlashSaleLeaderboard() {
             <div
               role="status"
               style={{
-                marginBottom: '18px',
+                marginBottom: '20px',
                 padding: '12px 16px',
-                borderRadius: '14px',
-                background: '#ecfdf5',
-                border: '1px solid #6ee7b7',
-                color: '#065f46',
+                borderRadius: '12px',
+                background: '#e6f4ee',
+                border: '1px solid #b7e1ce',
+                color: '#1e6b52',
+                fontSize: '.9rem',
                 fontWeight: 600,
               }}
             >
               {notice}{' '}
               <a href="/cart" style={{ textDecoration: 'underline', marginLeft: '6px' }}>
-                Xem giỏ hàng Redis →
+                Mở giỏ hàng →
               </a>
             </div>
           ) : null}
@@ -209,58 +189,59 @@ export function FlashSaleLeaderboard() {
                 <article
                   key={deal.slug}
                   className="surface"
-                  style={{
-                    borderRadius: '18px',
-                    overflow: 'hidden',
-                    display: 'grid',
-                    border: '1px solid var(--line)',
-                  }}
+                  style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
                 >
-                  <div style={{ position: 'relative', height: '165px', background: '#fff4e9' }}>
+                  <div style={{ position: 'relative', aspectRatio: '4 / 3', background: '#f5f0ea' }}>
                     {deal.imageUrl ? (
                       <img
                         src={deal.imageUrl}
                         alt={deal.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />
                     ) : null}
                     <span
                       style={{
                         position: 'absolute',
-                        top: '10px',
-                        left: '10px',
+                        top: '12px',
+                        left: '12px',
                         padding: '4px 10px',
                         borderRadius: '999px',
-                        background: '#dc2626',
+                        background: 'var(--coral)',
                         color: '#fff',
-                        fontWeight: 800,
-                        fontSize: '.78rem',
+                        fontWeight: 700,
+                        fontSize: '.76rem',
                       }}
                     >
                       -{deal.discountPercent}%
                     </span>
                   </div>
-                  <div style={{ padding: '16px', display: 'grid', gap: '8px' }}>
-                    <span className="muted" style={{ fontSize: '.76rem' }}>
-                      Key: <code>{deal.redisKey}</code>
-                    </span>
-                    <a href={`/products/${deal.slug}`} style={{ fontWeight: 700, fontSize: '1rem' }}>
+                  <div style={{ padding: '16px', display: 'grid', gap: '10px', flex: 1 }}>
+                    <a
+                      href={`/products/${deal.slug}`}
+                      style={{ fontWeight: 700, fontSize: '.96rem', lineHeight: 1.35 }}
+                    >
                       {deal.name}
                     </a>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-                      <span className="money" style={{ fontWeight: 800, fontSize: '1.08rem', color: '#dc2626' }}>
+                      <span
+                        className="money"
+                        style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--coral-dark)' }}
+                      >
                         {formatVnd(deal.salePriceVnd)}
                       </span>
-                      <span className="muted" style={{ textDecoration: 'line-through', fontSize: '.84rem' }}>
+                      <span
+                        className="muted"
+                        style={{ textDecoration: 'line-through', fontSize: '.82rem' }}
+                      >
                         {formatVnd(deal.originalPriceVnd)}
                       </span>
                     </div>
-                    <div style={{ display: 'grid', gap: '4px' }}>
+                    <div style={{ display: 'grid', gap: '5px' }}>
                       <div
                         style={{
-                          height: '8px',
+                          height: '6px',
                           borderRadius: '999px',
-                          background: '#fee2e2',
+                          background: '#f1ebe4',
                           overflow: 'hidden',
                         }}
                       >
@@ -268,26 +249,27 @@ export function FlashSaleLeaderboard() {
                           style={{
                             width: `${pct}%`,
                             height: '100%',
-                            background: 'linear-gradient(90deg, #ea580c, #dc2626)',
+                            background: 'var(--coral)',
+                            borderRadius: '999px',
                           }}
                         />
                       </div>
                       <span className="muted" style={{ fontSize: '.78rem' }}>
-                        Còn <strong>{deal.remainingSlots}</strong>/{deal.totalSlots} suất ưu đãi
+                        Còn {deal.remainingSlots}/{deal.totalSlots} suất ưu đãi
                       </span>
                     </div>
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="btn btn-primary btn-sm btn-block"
                       disabled={deal.remainingSlots <= 0 || claimingSlug === deal.slug}
                       onClick={() => handleClaimDeal(deal)}
-                      style={{ width: '100%', justifyContent: 'center', marginTop: '4px' }}
+                      style={{ marginTop: 'auto' }}
                     >
                       {deal.remainingSlots <= 0
                         ? 'Đã hết suất'
                         : claimingSlug === deal.slug
-                          ? 'Đang giữ suất...'
-                          : '⚡ Săn deal ngay'}
+                          ? 'Đang xử lý...'
+                          : 'Săn ưu đãi ngay'}
                     </button>
                   </div>
                 </article>
@@ -296,22 +278,22 @@ export function FlashSaleLeaderboard() {
           </div>
         </div>
 
-        {/* Redis ZSET Leaderboard Block */}
+        {/* Clean Top Ranked Leaderboard */}
         {leaderboard.length > 0 ? (
           <div>
             <div className="section-head">
               <div>
-                <span className="eyebrow">🔥 Redis Sorted Set (ZSET • leaderboard:hot_products)</span>
-                <h2>Bảng xếp hạng sản phẩm được yêu thích thời gian thực</h2>
+                <span className="eyebrow">Bảng xếp hạng trực tiếp</span>
+                <h2>Sản phẩm được quan tâm nhiều nhất</h2>
               </div>
-              <a className="btn btn-outline" href="/studio">
-                🎨 Mở Xưởng phối len tự động →
+              <a className="btn btn-outline btn-sm" href="/studio">
+                Thử Xưởng phối len →
               </a>
             </div>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
                 gap: '14px',
               }}
             >
@@ -324,40 +306,29 @@ export function FlashSaleLeaderboard() {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '14px',
-                    padding: '14px',
-                    borderRadius: '16px',
-                    border: '1px solid var(--line)',
+                    padding: '14px 16px',
+                    transition: 'border-color .18s, transform .18s',
                   }}
                 >
                   <span
                     style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '50%',
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontWeight: 900,
+                      width: '32px',
+                      fontWeight: 800,
+                      fontSize: '1.05rem',
+                      color: item.rank <= 3 ? 'var(--coral-dark)' : 'var(--muted)',
+                      fontVariantNumeric: 'tabular-nums',
                       flexShrink: 0,
-                      background:
-                        item.rank === 1
-                          ? '#f59e0b'
-                          : item.rank === 2
-                            ? '#94a3b8'
-                            : item.rank === 3
-                              ? '#b45309'
-                              : '#e2e8f0',
-                      color: item.rank <= 3 ? '#fff' : '#1f2937',
                     }}
                   >
-                    #{item.rank}
+                    0{item.rank}
                   </span>
                   {item.imageUrl ? (
                     <img
                       src={item.imageUrl}
                       alt={item.name}
                       style={{
-                        width: '52px',
-                        height: '52px',
+                        width: '50px',
+                        height: '50px',
                         borderRadius: '10px',
                         objectFit: 'cover',
                         flexShrink: 0,
@@ -367,7 +338,8 @@ export function FlashSaleLeaderboard() {
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div
                       style={{
-                        fontWeight: 700,
+                        fontWeight: 600,
+                        fontSize: '.94rem',
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -375,8 +347,8 @@ export function FlashSaleLeaderboard() {
                     >
                       {item.name}
                     </div>
-                    <div className="muted" style={{ fontSize: '.82rem' }}>
-                      {formatVnd(item.priceVnd)} • <strong>{item.score} điểm hot</strong>
+                    <div className="muted" style={{ fontSize: '.82rem', marginTop: '2px' }}>
+                      <span className="money">{formatVnd(item.priceVnd)}</span> • {item.score} lượt quan tâm
                     </div>
                   </div>
                 </a>
