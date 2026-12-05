@@ -40,7 +40,7 @@ export async function bootstrap() {
   const { port } = loadEnvironment();
   const app = await NestFactory.create(AppModule);
   configureApiApp(app);
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 }
 
 const normalizedArgv = process.argv[1]?.replace(/\\/g, '/');

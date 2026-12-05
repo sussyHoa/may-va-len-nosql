@@ -22,7 +22,7 @@ export function loadEnvironment(env: NodeJS.ProcessEnv = process.env): ApiEnviro
     : undefined;
 
   return {
-    port: Number(env.API_PORT ?? env.PORT ?? 4000),
+    port: Number(env.PORT ?? env.API_PORT ?? 4000),
     mongodbUri: env.MONGODB_URI ?? defaultMongoUri,
     redisUrl: env.REDIS_URL,
     cassandraContactPoints: contactPoints,
