@@ -8,8 +8,16 @@ Hệ thống thương mại điện tử chuyên về len sợi, dụng cụ đa
 
 ---
 
-## 1. Tính năng nổi bật
+## 1. Tính năng nổi bật & Đột phá NoSQL
 
+- **🎨 Xưởng Phối Len & Tính Cuộn Tự Động (`/studio`):** Chọn dự án thủ công (*Khăn choàng, Túi hoa cúc, Áo Cardigan, Thú bông Amigurumi*), phối bảng 1–4 màu len với bản xem trước trực quan, tự tính số cuộn đồng bộ mã lô nhuộm (*Dye Lot*) và bấm **thêm trọn bộ vào giỏ Redis bằng 1 click** (đồng thời ghi nhận nhật ký Cassandra & tăng điểm Leaderboard).
+- **⚡ Flash Sale Nguyên tử & Bảng Xếp Hạng Hot (`Redis DECR` + `Redis ZSET`):** Khung giờ săn deal đếm ngược theo TTL và trừ suất nguyên tử chống quá tải (`flashsale:slot:*`), kết hợp bảng xếp hạng Top sản phẩm hot thời gian thực (`leaderboard:hot_products`).
+- **🔬 Trung tâm Soi 4 CSDL NoSQL Trực Tiếp (`Admin /nosql-lab`):**
+  - **Neo4j Interactive Graph:** Vẽ trực tiếp đồ thị quan hệ `User` – `Product` – `Category` ngay trên trình duyệt Admin.
+  - **Redis Live Key & TTL Inspector:** Theo dõi từng key sống (`cart:*`, `cache:*`, `flashsale:*`, `leaderboard:*`) đếm ngược từng giây + nút xóa cache tại chỗ.
+  - **Apache Cassandra Live Stream:** Lọc dòng sự kiện chuỗi thời gian theo Partition Key `(actor_id, day_bucket)` & loại hành động.
+  - **MongoDB Inventory & Low Dye-Lot Alerts:** Biểu đồ tồn kho theo danh mục và cảnh báo biến thể sắp hết lô nhuộm.
+- **🧶 Bảng Điều Phối Xưởng Thủ Công Kanban (`Admin /orders`):** Chuyển đổi giữa dạng bảng và **bảng Kanban 7 trạng thái** hiển thị rõ yêu cầu thêu tên cá nhân hóa (*Custom Options*), thợ móc phụ trách và chuyển trạng thái 1 chạm.
 - **Danh mục 20 sản phẩm đa hình (Polymorphic Pattern)** kèm ảnh chụp thực tế (`apps/web/public/images/products/`):
   - **Len sợi (`yarn`):** Quản lý mã lô nhuộm (*Dye Lot*), thành phần sợi, trọng lượng và tồn kho nguyên tử theo từng biến thể (`$elemMatch` + `$inc`).
   - **Đồ thủ công (`handmade`):** Biểu mẫu **Cá nhân hóa (Custom Options)** giới hạn tối đa 25 ký tự (thêu tên, phối màu, lời chúc).

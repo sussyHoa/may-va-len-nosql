@@ -18,11 +18,14 @@ export default function AdminRootLayout({ children }: { children: React.ReactNod
               <span>Mây Admin</span>
             </a>
             <nav className="admin-nav" aria-label="Điều hướng quản trị">
+              <a className="admin-link" href="/nosql-lab">
+                🔬 Trung tâm 4 CSDL NoSQL
+              </a>
               <a className="admin-link" href="/products">
                 Sản phẩm &amp; Tồn kho
               </a>
               <a className="admin-link" href="/orders">
-                Đơn hàng • Đánh giá • Khách hàng
+                Đơn hàng &amp; Kanban Xưởng
               </a>
             </nav>
           </aside>

@@ -9,6 +9,19 @@ export interface RedisKeyValueStorePort {
   setJson(key: string, value: unknown, ttlSeconds: number): Promise<void>;
   del(key: string): Promise<void>;
   listKeys(prefix: string): Promise<Array<{ key: string; ttlSeconds: number }>>;
+  zincrby?(key: string, increment: number, member: string): Promise<number>;
+  zrevrangeWithScores?(
+    key: string,
+    limit: number,
+  ): Promise<Array<{ member: string; score: number }>>;
+  initCounterIfMissing?(
+    key: string,
+    initialValue: number,
+    ttlSeconds: number,
+  ): Promise<{ value: number; ttlSeconds: number }>;
+  decrIfPositive?(
+    key: string,
+  ): Promise<{ ok: boolean; remaining: number; ttlSeconds: number }>;
 }
 
 @Injectable()
@@ -17,6 +30,11 @@ export class RedisKeyValueService implements RedisKeyValueStorePort, OnModuleDes
   private readonly fallbackMap = new Map<
     string,
     { raw: string; expiresAtMs: number; ttlSeconds: number }
+  >();
+  private readonly fallbackZsets = new Map<string, Map<string, number>>();
+  private readonly fallbackCounters = new Map<
+    string,
+    { value: number; expiresAtMs: number }
   >();
 
   private async getClient(): Promise<RedisClientType | null> {
@@ -121,6 +139,108 @@ export class RedisKeyValueService implements RedisKeyValueStorePort, OnModuleDes
         key,
         ttlSeconds: Math.max(1, Math.ceil((entry.expiresAtMs - Date.now()) / 1000)),
       }));
+  }
+
+  async zincrby(key: string, increment: number, member: string): Promise<number> {
+    const client = await this.getClient();
+    if (client) {
+      try {
+        const next = await client.zIncrBy(key, increment, member);
+        return Number(next);
+      } catch {
+        // fallback below
+      }
+    }
+    let zset = this.fallbackZsets.get(key);
+    if (!zset) {
+      zset = new Map<string, number>();
+      this.fallbackZsets.set(key, zset);
+    }
+    const nextScore = (zset.get(member) ?? 0) + increment;
+    zset.set(member, nextScore);
+    return nextScore;
+  }
+
+  async zrevrangeWithScores(
+    key: string,
+    limit: number,
+  ): Promise<Array<{ member: string; score: number }>> {
+    const client = await this.getClient();
+    if (client) {
+      try {
+        const rows = await client.zRangeWithScores(key, 0, Math.max(0, limit - 1), {
+          REV: true,
+        });
+        return rows.map((row) => ({ member: row.value, score: Number(row.score) }));
+      } catch {
+        // fallback below
+      }
+    }
+    const zset = this.fallbackZsets.get(key);
+    if (!zset) return [];
+    return Array.from(zset.entries())
+      .map(([member, score]) => ({ member, score }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+  }
+
+  async initCounterIfMissing(
+    key: string,
+    initialValue: number,
+    ttlSeconds: number,
+  ): Promise<{ value: number; ttlSeconds: number }> {
+    const client = await this.getClient();
+    if (client) {
+      try {
+        await client.set(key, String(initialValue), { NX: true, EX: ttlSeconds });
+        const [raw, ttl] = await Promise.all([client.get(key), client.ttl(key)]);
+        return {
+          value: Math.max(0, Number(raw ?? initialValue)),
+          ttlSeconds: ttl > 0 ? ttl : ttlSeconds,
+        };
+      } catch {
+        // fallback below
+      }
+    }
+    const existing = this.fallbackCounters.get(key);
+    if (existing && Date.now() <= existing.expiresAtMs) {
+      return {
+        value: Math.max(0, existing.value),
+        ttlSeconds: Math.max(1, Math.ceil((existing.expiresAtMs - Date.now()) / 1000)),
+      };
+    }
+    const expiresAtMs = Date.now() + ttlSeconds * 1000;
+    this.fallbackCounters.set(key, { value: initialValue, expiresAtMs });
+    return { value: initialValue, ttlSeconds };
+  }
+
+  async decrIfPositive(
+    key: string,
+  ): Promise<{ ok: boolean; remaining: number; ttlSeconds: number }> {
+    const client = await this.getClient();
+    if (client) {
+      try {
+        const next = await client.decr(key);
+        const ttl = await client.ttl(key);
+        if (next < 0) {
+          await client.incr(key);
+          return { ok: false, remaining: 0, ttlSeconds: ttl > 0 ? ttl : 0 };
+        }
+        return { ok: true, remaining: next, ttlSeconds: ttl > 0 ? ttl : 0 };
+      } catch {
+        // fallback below
+      }
+    }
+    const existing = this.fallbackCounters.get(key);
+    if (!existing || Date.now() > existing.expiresAtMs || existing.value <= 0) {
+      return { ok: false, remaining: 0, ttlSeconds: 0 };
+    }
+    existing.value -= 1;
+    return {
+      ok: true,
+      remaining: existing.value,
+      ttlSeconds: Math.max(1, Math.ceil((existing.expiresAtMs - Date.now()) / 1000)),
+    };
   }
 
   async onModuleDestroy(): Promise<void> {

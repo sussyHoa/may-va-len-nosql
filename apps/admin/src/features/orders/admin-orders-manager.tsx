@@ -25,6 +25,21 @@ export interface AdminOrdersManagerProps {
   onSyncRatings?: () => Promise<void> | void;
 }
 
+const KANBAN_COLUMNS: Array<{
+  status: OrderStatus;
+  title: string;
+  accent: string;
+  nextStatus?: OrderStatus;
+  nextLabel?: string;
+}> = [
+  { status: 'PENDING', title: '1. Chờ xác nhận', accent: '#f59e0b', nextStatus: 'CONFIRMED', nextLabel: 'Xác nhận →' },
+  { status: 'CONFIRMED', title: '2. Đã xác nhận', accent: '#3b82f6', nextStatus: 'CRAFTING', nextLabel: 'Gán thợ móc →' },
+  { status: 'CRAFTING', title: '3. Đang móc len', accent: '#ec6847', nextStatus: 'PACKAGING', nextLabel: 'Chuyển QC →' },
+  { status: 'PACKAGING', title: '4. Kiểm định QC', accent: '#8b5cf6', nextStatus: 'SHIPPING', nextLabel: 'Giao hàng →' },
+  { status: 'SHIPPING', title: '5. Đang vận chuyển', accent: '#0ea5e9', nextStatus: 'COMPLETED', nextLabel: 'Hoàn thành ✓' },
+  { status: 'COMPLETED', title: '6. Hoàn thành', accent: '#16a34a' },
+];
+
 export function AdminOrdersManager({
   orders,
   reviews = [],
@@ -35,6 +50,7 @@ export function AdminOrdersManager({
   onSyncRatings,
 }: AdminOrdersManagerProps) {
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   const visibleOrders = orders.filter((order) =>
@@ -46,13 +62,28 @@ export function AdminOrdersManager({
       <section className="admin-card">
         <div className="admin-card-head">
           <h2>Quản lý đơn hàng COD ({visibleOrders.length})</h2>
-          <select
-            className="admin-search"
-            aria-label="Lọc trạng thái đơn hàng"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ width: '210px' }}
-          >
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              type="button"
+              className={viewMode === 'table' ? 'btn btn-primary' : 'mini-btn'}
+              onClick={() => setViewMode('table')}
+            >
+              📋 Dạng bảng
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'kanban' ? 'btn btn-primary' : 'mini-btn'}
+              onClick={() => setViewMode('kanban')}
+            >
+              🧶 Kanban Xưởng (7 trạng thái)
+            </button>
+            <select
+              className="admin-search"
+              aria-label="Lọc trạng thái đơn hàng"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={{ width: '210px' }}
+            >
             <option value="">Tất cả trạng thái</option>
             <option value="PENDING">PENDING (Chờ xác nhận)</option>
             <option value="CONFIRMED">CONFIRMED (Đã xác nhận)</option>
@@ -60,10 +91,139 @@ export function AdminOrdersManager({
             <option value="PACKAGING">PACKAGING (QC &amp; Đóng gói)</option>
             <option value="SHIPPING">SHIPPING (Đang giao)</option>
             <option value="COMPLETED">COMPLETED (Hoàn thành)</option>
-            <option value="CANCELLED">CANCELLED (Đã hủy)</option>
-          </select>
+              <option value="CANCELLED">CANCELLED (Đã hủy)</option>
+            </select>
+          </div>
         </div>
 
+        {viewMode === 'kanban' ? (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(6, minmax(230px, 1fr))',
+              gap: '12px',
+              padding: '0 20px 20px',
+              overflowX: 'auto',
+            }}
+          >
+            {KANBAN_COLUMNS.map((col) => {
+              const colOrders = visibleOrders.filter((o) => o.status === col.status);
+              return (
+                <div
+                  key={col.status}
+                  style={{
+                    background: '#f8fafc',
+                    borderRadius: '14px',
+                    border: '1px solid var(--line)',
+                    borderTop: `4px solid ${col.accent}`,
+                    padding: '12px',
+                    display: 'grid',
+                    gap: '10px',
+                    alignContent: 'start',
+                    minHeight: '260px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '.88rem' }}>{col.title}</strong>
+                    <span className="status done">{colOrders.length}</span>
+                  </div>
+                  {colOrders.length === 0 ? (
+                    <span className="muted" style={{ fontSize: '.78rem' }}>
+                      Trống
+                    </span>
+                  ) : (
+                    colOrders.map((order) => {
+                      const customItems = order.items.filter(
+                        (it) => it.customOptions && Object.values(it.customOptions).some(Boolean),
+                      );
+                      return (
+                        <article
+                          key={order.orderCode}
+                          style={{
+                            background: '#fff',
+                            borderRadius: '12px',
+                            border: '1px solid var(--line)',
+                            padding: '10px 12px',
+                            display: 'grid',
+                            gap: '6px',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                            <strong style={{ fontSize: '.84rem' }}>{order.orderCode}</strong>
+                            <span style={{ fontSize: '.74rem', fontWeight: 700, color: '#1b365d' }}>
+                              {order.paymentMethod}
+                            </span>
+                          </div>
+                          <div className="muted" style={{ fontSize: '.8rem' }}>
+                            {order.shippingAddress.recipientName} • {order.shippingAddress.city}
+                          </div>
+                          <div className="money" style={{ fontWeight: 800, fontSize: '.9rem' }}>
+                            {formatVnd(order.totalVnd)}
+                          </div>
+                          {order.craftingAssignedTo ? (
+                            <div
+                              style={{
+                                fontSize: '.75rem',
+                                padding: '4px 8px',
+                                borderRadius: '8px',
+                                background: '#fff7ed',
+                                color: '#9a3412',
+                              }}
+                            >
+                              🧶 Thợ: <strong>{order.craftingAssignedTo.artisanName}</strong>
+                            </div>
+                          ) : null}
+                          {customItems.length > 0 ? (
+                            <div
+                              style={{
+                                fontSize: '.74rem',
+                                padding: '4px 8px',
+                                borderRadius: '8px',
+                                background: '#f0f5ff',
+                                color: '#1e3a8a',
+                              }}
+                            >
+                              ✨ Cá nhân hóa:{' '}
+                              {customItems
+                                .map((it) => it.customOptions?.engravedName || it.customOptions?.note)
+                                .filter(Boolean)
+                                .join(', ')}
+                            </div>
+                          ) : null}
+                          {col.nextStatus ? (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              style={{ width: '100%', marginTop: '2px' }}
+                              onClick={() =>
+                                onUpdateOrderStatus(
+                                  order.orderCode,
+                                  col.nextStatus!,
+                                  col.nextStatus === 'CRAFTING'
+                                    ? {
+                                        note: 'Đã gán thợ thủ công bắt đầu móc từ Kanban',
+                                        craftingAssignedTo: {
+                                          artisanId: 'art_04',
+                                          artisanName: 'Vũ Lan Anh (Xưởng Đà Lạt)',
+                                        },
+                                      }
+                                    : undefined,
+                                )
+                              }
+                            >
+                              {col.nextLabel}
+                            </button>
+                          ) : null}
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -188,6 +348,7 @@ export function AdminOrdersManager({
             </tbody>
           </table>
         </div>
+        )}
       </section>
 
       {analytics ? (

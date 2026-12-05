@@ -3,6 +3,7 @@ import type { CategorySummary, ProductSummary } from '@handmade/shared-types';
 import { CatalogEmptyState } from '@/features/catalog/catalog-empty-state';
 import { fetchCategories, fetchProducts } from '@/features/catalog/catalog-api';
 import { ProductCard } from '@/features/catalog/product-card';
+import { FlashSaleLeaderboard } from '@/features/studio/flash-sale-leaderboard';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,8 +40,8 @@ export default async function HomePage() {
               <a className="btn btn-primary" href="/products">
                 Khám phá bộ sưu tập
               </a>
-              <a className="btn btn-outline" href="/products/bo-kit-moc-tulip">
-                Xem bộ kit cho người mới
+              <a className="btn btn-outline" href="/studio">
+                🎨 Xưởng phối len tự động
               </a>
             </div>
           </div>
@@ -99,6 +100,8 @@ export default async function HomePage() {
           </div>
         </div>
       </div>
+
+      <FlashSaleLeaderboard />
 
       <section className="section" id="categories">
         <div className="container">

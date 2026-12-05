@@ -45,8 +45,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <a className="nav-link" href="/products">
                 Sản phẩm
               </a>
-              <a className="nav-link" href="/#categories">
-                Danh mục
+              <a className="nav-link" href="/studio">
+                🎨 Xưởng phối len
+              </a>
+              <a className="nav-link" href="/#flash-sale">
+                ⚡ Flash Sale
               </a>
               <a className="nav-link" href="/#story">
                 Chuyện nhà Mây
