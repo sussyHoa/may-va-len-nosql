@@ -58,6 +58,10 @@ export const CartItemInputSchema = z.object({
   customOptions: CustomOptionsSchema.optional(),
 });
 export type CartItemInput = z.infer<typeof CartItemInputSchema>;
+export const SetCartLineQuantitySchema = CartItemInputSchema.extend({
+  variantSku: z.string().trim().min(1),
+  quantity: z.number().int().min(0).max(99),
+});
 
 export const CartItemSnapshotSchema = z.object({
   productId: z.string().min(1),
@@ -110,6 +114,8 @@ export type OrderStatus = z.infer<typeof OrderStatusSchema>;
 
 export const PaymentMethodSchema = z.enum(['COD', 'VNPAY_QR']);
 export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+export const PaymentStatusSchema = z.enum(['PENDING', 'PAID', 'FAILED']);
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
 
 export const OrderStatusHistoryEntrySchema = z.object({
   status: OrderStatusSchema,
@@ -122,10 +128,15 @@ export type OrderStatusHistoryEntry = z.infer<typeof OrderStatusHistoryEntrySche
 export const CraftingAssignmentSchema = z.object({
   artisanId: z.string().min(1),
   artisanName: z.string().min(1),
-  estimatedCompletionDate: z.string().optional(),
-  progressPhotoUrl: z.string().optional(),
+  estimatedCompletionDate: z.union([z.string().date(), z.string().datetime()]).optional(),
+  progressPhotoUrl: z.string().url().refine((url) => /^https?:\/\//i.test(url)).optional(),
 });
 export type CraftingAssignment = z.infer<typeof CraftingAssignmentSchema>;
+export const CraftingProgressSchema = CraftingAssignmentSchema.pick({
+  estimatedCompletionDate: true, progressPhotoUrl: true,
+}).extend({ note: z.string().trim().max(300).optional() })
+  .refine((progress) => Object.values(progress).some(Boolean));
+export type CraftingProgress = z.infer<typeof CraftingProgressSchema>;
 
 export const ShippingAddressSchema = z.object({
   recipientName: z.string().trim().min(2, 'Tên người nhận không hợp lệ'),
@@ -136,6 +147,11 @@ export const ShippingAddressSchema = z.object({
   note: z.string().trim().optional(),
 });
 export type ShippingAddress = z.infer<typeof ShippingAddressSchema>;
+export const SavedAddressInputSchema = ShippingAddressSchema.extend({
+  label: z.string().trim().min(1).max(60),
+});
+export const SavedAddressSchema = SavedAddressInputSchema.extend({ id: z.string().uuid() });
+export type SavedAddress = z.infer<typeof SavedAddressSchema>;
 
 export const CheckoutOrderItemInputSchema = z.object({
   productSlug: z.string().trim().min(1),
@@ -151,6 +167,7 @@ export const CreateOrderInputSchema = z.object({
   customerEmail: z.string().trim().email('Email khách hàng không hợp lệ').optional(),
   shippingAddress: ShippingAddressSchema,
   paymentMethod: PaymentMethodSchema.default('COD'),
+  voucherCode: z.string().trim().regex(/^ML10[0-9a-f]{24}$/i).optional(),
   items: z.array(CheckoutOrderItemInputSchema).min(1, 'Đơn hàng phải có ít nhất 1 sản phẩm'),
 });
 export type CreateOrderInput = z.infer<typeof CreateOrderInputSchema>;
@@ -162,13 +179,18 @@ export const OrderDetailSchema = z.object({
   customerEmail: z.string().optional(),
   status: OrderStatusSchema,
   paymentMethod: PaymentMethodSchema,
+  paymentStatus: PaymentStatusSchema.optional(),
+  paymentUrl: z.string().url().optional(),
   shippingAddress: ShippingAddressSchema,
   items: z.array(CartItemSnapshotSchema),
   subtotalVnd: z.number().int().nonnegative(),
+  discountVnd: z.number().int().nonnegative().optional(),
+  voucherCode: z.string().optional(),
   shippingFeeVnd: z.number().int().nonnegative(),
   totalVnd: z.number().int().nonnegative(),
   inventoryRestored: z.boolean().default(false),
   statusHistory: z.array(OrderStatusHistoryEntrySchema).optional(),
+  trackingNumber: z.string().optional(),
   craftingAssignedTo: CraftingAssignmentSchema.optional(),
   createdAt: z.string(),
 });
@@ -179,16 +201,20 @@ export const UpdateOrderStatusInputSchema = z.object({
   actor: z.string().trim().min(1).optional(),
   note: z.string().trim().max(300).optional(),
   craftingAssignedTo: CraftingAssignmentSchema.optional(),
+  trackingNumber: z.string().trim().min(3).max(80).optional(),
 });
 export type UpdateOrderStatusInput = z.infer<typeof UpdateOrderStatusInputSchema>;
 
 // --- Stage 8: Reviews & Cassandra Activity Log Contracts ---
 
+export const MAX_REVIEW_PHOTO_BYTES = 256 * 1024;
 const ReviewPhotoUrlSchema = z
   .string()
   .trim()
+  .max(Math.ceil(MAX_REVIEW_PHOTO_BYTES / 3) * 4 + 32)
   .refine(
-    (url) => /\.(jpe?g|png|webp)(\?.*)?$/i.test(url),
+    (url) => /^https?:\/\/[^\s]+\.(jpe?g|png|webp)(\?[^\s]*)?$/i.test(url) ||
+      /^data:image\/(?:jpeg;base64,\/9j\/|png;base64,iVBORw0KGgo|webp;base64,UklGR)[a-zA-Z0-9+/]*={0,2}$/.test(url),
     'Ảnh đánh giá chỉ hỗ trợ định dạng jpg, jpeg, png hoặc webp',
   );
 
@@ -198,6 +224,7 @@ export const CreateReviewInputSchema = z.object({
   authorName: z.string().trim().min(2),
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(5, 'Nội dung đánh giá cần ít nhất 5 ký tự'),
+  title: z.string().trim().min(2).max(120).optional(),
   variantLabel: z.string().trim().optional(),
   photos: z.array(ReviewPhotoUrlSchema).max(3, 'Tối đa 3 ảnh đánh giá').optional(),
 });
@@ -211,6 +238,7 @@ export const ReviewSummarySchema = z.object({
   authorName: z.string().min(1),
   rating: z.number().int().min(1).max(5),
   comment: z.string().min(1),
+  title: z.string().optional(),
   variantLabel: z.string().optional(),
   photos: z.array(z.string()).optional(),
   verifiedPurchase: z.boolean().default(true),
@@ -226,6 +254,7 @@ export const MonthlyRevenueStatSchema = z.object({
   totalRevenueVnd: z.number().int().nonnegative(),
   totalOrders: z.number().int().nonnegative(),
   totalItemsSold: z.number().int().nonnegative(),
+  totalDiscountVnd: z.number().int().nonnegative().optional(),
   averageOrderValueVnd: z.number().int().nonnegative(),
 });
 export type MonthlyRevenueStat = z.infer<typeof MonthlyRevenueStatSchema>;

@@ -86,6 +86,12 @@ export class Product {
   @Prop({ type: Object, required: false, default: {} })
   attributes?: Record<string, unknown>;
 
+  @Prop({ type: Object })
+  kitResources?: import('@handmade/shared-types').KitResources;
+
+  @Prop({ type: Object })
+  ratingBreakdown?: Record<string, number>;
+
   @Prop({ type: [Object], default: [] })
   variants!: ProductVariant[];
 

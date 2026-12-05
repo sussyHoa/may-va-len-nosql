@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import type { HydratedDocument } from 'mongoose';
-import type { UserRole } from '@handmade/shared-types';
+import type { SavedAddress, UserRole } from '@handmade/shared-types';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -23,6 +23,9 @@ export class User {
 
   @Prop({ type: String, required: true, default: 'active' })
   status!: 'active' | 'blocked';
+
+  @Prop({ type: [Object], default: [] })
+  addresses?: SavedAddress[];
 
   createdAt?: Date;
   updatedAt?: Date;

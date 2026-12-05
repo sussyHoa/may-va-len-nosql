@@ -93,11 +93,29 @@ async function runVerificationAgainst(url) {
   const cartBody = await cartAddRes.json();
   assert.equal(cartBody.redisKey, `cart:guest:${guestSession}`);
   assert.ok(cartBody.ttlSeconds > 0, 'Redis cart must have positive TTL');
+  const registerRes = await fetch(`${url}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fullName: 'Verify Script',
+      email: `verify.${Date.now()}@example.invalid`,
+      password: globalThis.crypto.randomUUID(),
+    }),
+  });
+  assert.equal(registerRes.status, 201, 'Verification customer must be registered');
+  const session = await registerRes.json();
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` };
+
+  const facetRes = await fetch(`${url}/products/search?category=len-soi&limit=2`);
+  assert.equal(facetRes.status, 200, 'MongoDB faceted search must respond');
+  const facetBody = await facetRes.json();
+  assert.ok(facetBody.total >= facetBody.items.length && facetBody.items.length <= 2);
+  assert.ok(facetBody.facets.some(({ key }) => key === 'dyeLot'));
 
   // Stage 7: COD Order & Cancel with atomic stock restore
   const orderRes = await fetch(`${url}/orders`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       guestSessionId: guestSession,
       shippingAddress: {
@@ -116,6 +134,7 @@ async function runVerificationAgainst(url) {
 
   const cancelRes = await fetch(`${url}/orders/${orderBody.orderCode}/cancel`, {
     method: 'POST',
+    headers,
   });
   assert.equal(cancelRes.status, 201, 'POST /orders/:code/cancel must return 201');
   const cancelBody = await cancelRes.json();
@@ -123,7 +142,7 @@ async function runVerificationAgainst(url) {
   assert.equal(cancelBody.inventoryRestored, true);
 
   // Stage 8: Cassandra activity log
-  const activityRes = await fetch(`${url}/activity?actorId=${guestSession}`);
+  const activityRes = await fetch(`${url}/activity?actorId=${session.user.id}`);
   assert.equal(activityRes.status, 200, 'GET /activity must return 200');
   const activityBody = await activityRes.json();
   assert.equal(activityBody.keyspace, 'handmade_activity');

@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
-import type { UserProfile, UserRole } from '@handmade/shared-types';
+import type { SavedAddress, UserProfile, UserRole } from '@handmade/shared-types';
 import { User, type UserDocument } from './user.schema.js';
 
 export const USERS_REPOSITORY = Symbol('USERS_REPOSITORY');
@@ -14,6 +14,9 @@ export interface UsersRepositoryPort {
   findByEmail(email: string): Promise<StoredUserRecord | null>;
   findById(id: string): Promise<StoredUserRecord | null>;
   findAll(): Promise<UserProfile[]>;
+  listAddresses?(id: string): Promise<SavedAddress[]>;
+  addAddress?(id: string, address: SavedAddress): Promise<boolean>;
+  removeAddress?(id: string, addressId: string): Promise<boolean>;
   create(input: {
     fullName: string;
     email: string;
@@ -59,6 +62,24 @@ export class MongooseUsersRepository implements UsersRepositoryPort {
       const { passwordHash: _p, ...profile } = toStoredRecord(doc as User & { _id: unknown });
       return profile;
     });
+  }
+
+  async listAddresses(id: string) {
+    const user = await this.userModel.findById(id).select('addresses').lean().exec();
+    return user?.addresses ?? [];
+  }
+
+  async addAddress(id: string, address: SavedAddress) {
+    const result = await this.userModel.updateOne(
+      { _id: id, 'addresses.7': { $exists: false } },
+      { $push: { addresses: address } },
+    ).exec();
+    return result.modifiedCount === 1;
+  }
+
+  async removeAddress(id: string, addressId: string) {
+    const result = await this.userModel.updateOne({ _id: id }, { $pull: { addresses: { id: addressId } } }).exec();
+    return result.modifiedCount === 1;
   }
 
   async create(input: {

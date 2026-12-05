@@ -8,10 +8,17 @@ import {
   type ReviewSummary,
 } from '@handmade/shared-types';
 import { ProductCard } from './product-card';
+import { getGuestSessionId, getMemberSession } from '../commerce/storefront-session';
+
+const bundledKitGuides = new Map([
+  ['bo-kit-moc-tulip', 'tulip'],
+  ['bo-kit-moc-gau-bo', 'gau-bo'],
+  ['bo-kit-moc-tui-tote-hoa-cuc', 'tote-hoa-cuc'],
+  ['bo-kit-moc-moc-khoa-meo-beo', 'meo-beo'],
+]);
 
 const DEFAULT_API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
-const GUEST_SESSION_ID = 'guest-demo-session';
 
 export interface ProductDetailProps {
   product: ProductDetailDto | null;
@@ -26,6 +33,7 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
   const [activeTab, setActiveTab] = useState<DetailTabKey>('description');
   const [cartFeedback, setCartFeedback] = useState<string | null>(null);
   const [addingToCart, setAddingToCart] = useState(false);
+  const [wishlisted, setWishlisted] = useState(false);
   const [liveReviews, setLiveReviews] = useState<ReviewSummary[]>([]);
   const [graphRecs, setGraphRecs] = useState<RecommendationResponse | null>(null);
   const [engravedName, setEngravedName] = useState('');
@@ -41,7 +49,7 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        actorId: GUEST_SESSION_ID,
+        actorId: getGuestSessionId(),
         actionType: 'VIEW_PRODUCT',
         productSlug: product.slug,
         metadata: { category: product.categorySlug },
@@ -89,9 +97,15 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
         : undefined;
 
     try {
-      const res = await fetch(`${DEFAULT_API_BASE}/carts/guest/${GUEST_SESSION_ID}/items`, {
+      const guestSessionId = getGuestSessionId();
+      const session = getMemberSession();
+      const owner = session ? `user/${encodeURIComponent(session.user.id)}` : `guest/${guestSessionId}`;
+      const res = await fetch(`${DEFAULT_API_BASE}/carts/${owner}/items`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
+        },
         body: JSON.stringify({
           productSlug: product.slug,
           variantSku: chosenVariant?.sku,
@@ -106,14 +120,14 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          actorId: GUEST_SESSION_ID,
+          actorId: guestSessionId,
           actionType: 'ADD_TO_CART',
           productSlug: product.slug,
           metadata: { quantity: String(quantity) },
         }),
       }).catch(() => undefined);
       setCartFeedback(
-        `Đã thêm ${quantity} × "${product.name}" vào giỏ hàng Redis (cart:guest:${GUEST_SESSION_ID}).`,
+        `Đã thêm ${quantity} × "${product.name}" vào giỏ hàng.`,
       );
     } catch (error) {
       setCartFeedback((error as Error).message);
@@ -151,6 +165,11 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
     );
   }
 
+  const guide = bundledKitGuides.get(product.slug);
+  const kitLink = (url: string | undefined, extension: string) =>
+    url && /^https?:\/\//i.test(url) ? url : guide ? `/kits/${guide}.${extension}` : undefined;
+  const chartUrl = kitLink(product.kitResources?.chartPdfUrl, 'pdf');
+  const videoUrl = kitLink(product.kitResources?.videoUrl, 'mp4');
   const activeVariant = product.variants[selectedVariantIndex];
   const displayPriceVnd = activeVariant ? activeVariant.priceVnd : product.priceVnd;
   const displayStock = activeVariant ? activeVariant.stock : product.stock;
@@ -375,6 +394,41 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
                   ? 'Đang thêm...'
                   : `Thêm vào giỏ • ${formatVnd(displayPriceVnd * quantity)}`}
               </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                aria-label="Lưu vào danh sách yêu thích"
+                onClick={async () => {
+                  const res = await fetch(`${DEFAULT_API_BASE}/nosql-lab/wishlist/toggle`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      actorId: getGuestSessionId(),
+                      productSlug: product.slug,
+                    }),
+                  }).catch(() => null);
+                  if (res?.ok) {
+                    const data = (await res.json()) as { wishlisted: boolean };
+                    setWishlisted(data.wishlisted);
+                    setCartFeedback(
+                      data.wishlisted
+                        ? 'Đã lưu sản phẩm vào danh sách Yêu thích.'
+                        : 'Đã bỏ sản phẩm khỏi danh sách Yêu thích.',
+                    );
+                  }
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill={wishlisted ? 'var(--coral)' : 'none'}
+                  stroke={wishlisted ? 'var(--coral)' : 'currentColor'}
+                  strokeWidth="2"
+                >
+                  <path d="M12 21s-7-4.5-9.2-8.8C1 8.6 3.2 5 6.8 5c2 0 3.7 1.1 5.2 2.8C13.5 6.1 15.2 5 17.2 5 20.8 5 23 8.6 21.2 12.2 19 16.5 12 21 12 21Z" />
+                </svg>
+                {wishlisted ? 'Đã yêu thích' : 'Yêu thích'}
+              </button>
             </div>
             {cartFeedback ? (
               <div
@@ -514,8 +568,42 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
                           <td>{spec.value}</td>
                         </tr>
                       ))}
+                      {Object.entries(product.attributes ?? {}).map(([key, value]) => {
+                        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return null;
+                        const labels: Record<string, string> = {
+                          fiber_composition: 'Thành phần sợi',
+                          yarn_weight: 'Trọng lượng cuộn',
+                          recommended_crochet_hook: 'Kim móc khuyến nghị',
+                          hook_size_mm: 'Cỡ đầu kim',
+                          material: 'Chất liệu',
+                          ergonomic_grip: 'Tay cầm công thái học',
+                          dimensions_cm: 'Kích thước (cm)',
+                          filling_material: 'Chất liệu ruột gòn',
+                          crafting_lead_time_days: 'Thời gian chế tác (ngày)',
+                          allow_customization: 'Hỗ trợ cá nhân hóa',
+                          difficulty_level: 'Độ khó',
+                          includes_chart_pdf: 'Kèm chart móc PDF',
+                        };
+                        const label = labels[key] ?? key.replaceAll('_', ' ');
+                        return (
+                          <tr key={key}>
+                            <th>{label}</th>
+                            <td>{typeof value === 'boolean' ? (value ? 'Có' : 'Không') : value}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
+                  {(chartUrl || videoUrl) && <div className="detail-actions">
+                    {chartUrl &&
+                      <a className="btn btn-outline" href={chartUrl} target="_blank" rel="noreferrer">
+                        Mở chart móc PDF
+                      </a>}
+                    {videoUrl &&
+                      <a className="btn btn-outline" href={videoUrl} target="_blank" rel="noreferrer">
+                        Xem video hướng dẫn
+                      </a>}
+                  </div>}
                 </div>
                 <aside className="stock-card">
                   <span className="eyebrow">Tình trạng kho</span>
@@ -554,14 +642,17 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
                               <strong>{review.authorName}</strong>
                               <br />
                               <small className="verified">
-                                {review.verifiedPurchase ? '✓ Đã mua hàng' : 'Khách hàng'} • Mã đơn{' '}
-                                {review.orderCode}
+                                {review.verifiedPurchase ? '✓ Đã mua hàng' : 'Khách hàng'}
                               </small>
                             </span>
                           </div>
                           <span className="review-stars">{'★'.repeat(review.rating)}</span>
                         </div>
+                        {review.title && <h3>{review.title}</h3>}
                         <p>{review.comment}</p>
+                        {review.photos?.map((photo, index) => /^(?:https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(photo) && (
+                          <img key={index} src={photo} alt={`Ảnh đánh giá ${index + 1}`} width={96} height={96} loading="lazy" />
+                        ))}
                         {review.reply ? (
                           <p className="muted" style={{ marginTop: '8px', fontSize: '.85rem' }}>
                             <strong>Phản hồi Mây &amp; Len:</strong> {review.reply}
@@ -570,23 +661,13 @@ export function ProductDetail({ product, missingSlug }: ProductDetailProps) {
                       </article>
                     ))
                   ) : (
-                    <article className="review-card">
-                      <div className="review-head">
-                        <div className="review-author">
-                          <span className="review-avatar">MA</span>
-                          <span>
-                            <strong>Minh Anh</strong>
-                            <br />
-                            <small className="verified">✓ Đã mua hàng</small>
-                          </span>
-                        </div>
-                        <span className="review-stars">★★★★★</span>
-                      </div>
-                      <p>
-                        Sản phẩm mềm mại, màu sắc chuẩn như hình mẫu của Mây &amp; Len. Đóng gói chỉn
-                        chu kèm hướng dẫn rất dễ thương.
-                      </p>
-                    </article>
+                    product.recentReviews?.length ? product.recentReviews.map((review) => (
+                      <article key={review.reviewId} className="review-card">
+                        <strong>{review.authorName}</strong>
+                        <span className="review-stars">{'★'.repeat(review.rating)}</span>
+                        <p>{review.comment}</p>
+                      </article>
+                    )) : <p>Chưa có đánh giá cho sản phẩm này.</p>
                   )}
                 </div>
               </div>

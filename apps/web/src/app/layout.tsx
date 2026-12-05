@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Be_Vietnam_Pro, Plus_Jakarta_Sans } from 'next/font/google';
 import React from 'react';
+import { HeaderSearch } from '@/features/layout/header-search';
 import './globals.css';
 
 const bodyFont = Be_Vietnam_Pro({
@@ -36,11 +37,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             Miễn phí vận chuyển đơn từ <strong>499.000đ</strong>
           </span>
           <span className="desktop-only" aria-hidden="true">•</span>
-          <span className="desktop-only">Cam kết đồng bộ mã lô nhuộm (Dye Lot) &amp; Đổi màu trong 7 ngày</span>
+          <span className="desktop-only">
+            Nhập mã <strong>MAYLEN10</strong> giảm 10% • Cam kết đồng bộ mã lô nhuộm (Dye Lot)
+          </span>
         </div>
 
         <header className="site-header">
-          <div className="container nav">
+          <div className="container nav" style={{ gap: '18px' }}>
             <a className="logo" href="/" aria-label="Mây và Len - Trang chủ">
               <span className="logo-mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
@@ -52,9 +55,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </a>
 
             <nav className="nav-links" aria-label="Điều hướng chính">
-              <a className="nav-link" href="/">
-                Trang chủ
-              </a>
               <a className="nav-link" href="/products">
                 Sản phẩm
               </a>
@@ -64,9 +64,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <a className="nav-link" href="/#flash-sale">
                 Flash Sale
               </a>
+              <a className="nav-link" href="/orders/track">
+                Tra cứu đơn
+              </a>
             </nav>
 
             <div className="nav-actions">
+              <div className="desktop-only">
+                <HeaderSearch />
+              </div>
+              <a className="btn btn-outline btn-sm" href="/account" aria-label="Tài khoản và Yêu thích">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 20c1.6-3.8 5-6 8-6s6.4 2.2 8 6" />
+                </svg>
+                Tài khoản
+              </a>
               <a className="btn btn-primary btn-sm" href="/cart">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="9" cy="20" r="1.5" />
@@ -109,10 +122,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <a href="/products?category=dung-cu">Dụng cụ đan móc</a>
               </div>
               <div className="footer-col">
-                <h3>Trải nghiệm</h3>
+                <h3>Khách hàng</h3>
                 <a href="/studio">Xưởng phối len tự động</a>
-                <a href="/#flash-sale">Flash Sale giờ vàng</a>
-                <a href="/cart">Giỏ hàng &amp; Theo dõi đơn</a>
+                <a href="/orders/track">Tra cứu tiến độ đơn hàng</a>
+                <a href="/account">Tài khoản &amp; Yêu thích</a>
               </div>
               <div className="footer-col">
                 <h3>Liên hệ</h3>

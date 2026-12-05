@@ -1,7 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, type FilterQuery, type Model, type SortOrder } from 'mongoose';
+import { isValidObjectId, type FilterQuery, type Model, type PipelineStage } from 'mongoose';
 import type {
+  CatalogFacet,
   CatalogStats,
   CreateProductInput,
   ProductDetail,
@@ -9,12 +10,18 @@ import type {
   ProductSummary,
   UpdateProductInput,
 } from '@handmade/shared-types';
+import { Category, type CategoryDocument } from '../categories/category.schema.js';
+import { REDIS_KV_STORE, type RedisKeyValueStorePort } from '../../database/redis/redis-kv.service.js';
 import { Product, type ProductDocument } from './product.schema.js';
 
 export const PRODUCTS_REPOSITORY = Symbol('PRODUCTS_REPOSITORY');
 
 export interface ProductsRepositoryPort {
-  findMany(query: ProductListQuery): Promise<{ items: ProductSummary[]; total: number }>;
+  findMany(query: ProductListQuery): Promise<{
+    items: ProductSummary[];
+    total: number;
+    facets?: CatalogFacet[];
+  }>;
   findBySlug(slug: string): Promise<ProductDetail | null>;
   create(input: CreateProductInput): Promise<ProductDetail>;
   updateById(id: string, input: UpdateProductInput): Promise<ProductDetail | null>;
@@ -73,6 +80,7 @@ function toProductDetail(
     specifications: Array.isArray(doc.specifications) ? doc.specifications : [],
     attributes:
       doc.attributes && typeof doc.attributes === 'object' ? doc.attributes : undefined,
+    kitResources: doc.kitResources,
     variants: Array.isArray(doc.variants)
       ? doc.variants.map((variant) => ({
           sku: variant.sku,
@@ -87,6 +95,8 @@ function toProductDetail(
         }))
       : [],
     recentReviews: Array.isArray(doc.recentReviews) ? doc.recentReviews.slice(0, 3) : [],
+    ratingBreakdown: doc.ratingBreakdown,
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
     relatedProducts,
   };
 }
@@ -96,21 +106,47 @@ export class MongooseProductsRepository implements ProductsRepositoryPort {
   constructor(
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
+    @InjectModel(Category.name)
+    private readonly categoryModel: Model<CategoryDocument>,
+    @Inject(REDIS_KV_STORE)
+    private readonly cache: RedisKeyValueStorePort,
   ) {}
 
-  async findMany(query: ProductListQuery): Promise<{ items: ProductSummary[]; total: number }> {
+  private async validateAttributes(categorySlug: string, attributes: Record<string, unknown>) {
+    const category = await this.categoryModel.findOne({ slug: categorySlug }).lean().exec();
+    if (!category) throw new BadRequestException('Danh mục sản phẩm không tồn tại');
+    for (const field of category.attributeTemplate ?? []) {
+      const value = attributes[field.key];
+      const missing = value === undefined || value === null || value === '';
+      const valid = field.type === 'select'
+        ? typeof value === 'string' && field.options?.includes(value)
+        : typeof value === field.type && (field.type !== 'number' || Number.isFinite(value));
+      if (missing ? field.required : !valid) {
+        throw new BadRequestException(`Thuộc tính "${field.label}" thiếu hoặc sai định dạng`);
+      }
+    }
+    return category;
+  }
+
+  async findMany(query: ProductListQuery) {
     const filter: FilterQuery<ProductDocument> = {};
+    const category = query.category && query.facets
+      ? await this.categoryModel.findOne({ slug: query.category }).lean().exec()
+      : null;
 
     if (query.status) {
       filter.status = query.status;
     }
     if (query.category) {
-      filter.categorySlug = query.category;
+      const descendants = category
+        ? await this.categoryModel.distinct('slug', { 'ancestors.id': String(category._id) }).exec()
+        : [];
+      filter.categorySlug = { $in: [query.category, ...descendants] };
     }
     if (query.productType) {
       filter.productType = query.productType;
     }
-    if (query.dyeLot) {
+    if (query.dyeLot && !query.facets) {
       filter['variants.dyeLot'] = query.dyeLot;
     }
     if (query.minPriceVnd !== undefined || query.maxPriceVnd !== undefined) {
@@ -123,11 +159,15 @@ export class MongooseProductsRepository implements ProductsRepositoryPort {
       filter.featured = query.featured;
     }
     if (query.search) {
-      const regex = new RegExp(escapeRegExp(query.search), 'i');
-      filter.$or = [{ name: regex }, { code: regex }, { shortDescription: regex }];
+      if (query.facets) {
+        filter.$text = { $search: query.search };
+      } else {
+        const regex = new RegExp(escapeRegExp(query.search), 'i');
+        filter.$or = [{ name: regex }, { code: regex }, { shortDescription: regex }];
+      }
     }
 
-    const sortSpec: Record<string, SortOrder> =
+    const sortSpec: Record<string, 1 | -1> =
       query.sort === 'price-asc'
         ? { priceVnd: 1, _id: 1 }
         : query.sort === 'price-desc'
@@ -137,6 +177,67 @@ export class MongooseProductsRepository implements ProductsRepositoryPort {
             : { ratingCount: -1, featured: -1, _id: 1 };
 
     const skip = (query.page - 1) * query.limit;
+
+    if (query.facets) {
+      const selected = new Map<string, string>();
+      for (const value of query.attribute ?? []) {
+        const delimiter = value.indexOf(':');
+        selected.set(value.slice(0, delimiter), value.slice(delimiter + 1));
+      }
+      const fields = (category?.attributeTemplate ?? [])
+        .filter(({ key }) => /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key))
+        .slice(0, 12)
+        .map(({ key, label }) => ({
+          key,
+          label,
+          expression: { $convert: { input: `$attributes.${key}`, to: 'string', onError: null, onNull: null } },
+          value: selected.get(key),
+        }));
+      const lot = {
+        key: 'dyeLot',
+        label: 'Lô nhuộm',
+        expression: '$variants.dyeLot',
+        value: query.dyeLot,
+      };
+      const dimensions = [...fields.filter(({ key }) => key !== lot.key), lot];
+      const selectionStages = (excludedKey?: string): PipelineStage.FacetPipelineStage[] =>
+        dimensions.filter(({ value, key }) => value !== undefined && key !== excludedKey)
+          .map(({ key, value, expression }) => key === lot.key
+            ? { $match: { 'variants.dyeLot': value } }
+            : { $match: { $expr: { $eq: [expression, { $literal: value }] } } });
+      const facets: PipelineStage.Facet['$facet'] = {
+        items: [...selectionStages(), { $sort: sortSpec }, { $skip: skip }, { $limit: query.limit }],
+        total: [...selectionStages(), { $count: 'count' }],
+      };
+      dimensions.forEach(({ key, expression }, index) => {
+        facets[`options${index}`] = [
+          ...selectionStages(key),
+          { $project: { value: expression } },
+          { $unwind: '$value' },
+          { $match: { value: { $type: 'string', $ne: '' } } },
+          { $group: { _id: { product: '$_id', value: '$value' } } },
+          { $group: { _id: '$_id.value', count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+          { $limit: 40 },
+          { $project: { _id: 0, value: '$_id', count: 1 } },
+        ];
+      });
+      const [result] = await this.productModel.aggregate<{
+        items: Array<Product & { _id: unknown }>;
+        total: Array<{ count: number }>;
+        [facet: `options${number}`]: CatalogFacet['options'];
+      }>([{ $match: filter }, { $facet: facets }]).exec();
+
+      return {
+        items: result?.items.map(toProductSummary) ?? [],
+        total: result?.total[0]?.count ?? 0,
+        facets: dimensions.map(({ key, label }, index) => ({
+          key,
+          label,
+          options: result?.[`options${index}`] ?? [],
+        })),
+      };
+    }
 
     const [docs, total] = await Promise.all([
       this.productModel.find(filter).sort(sortSpec).skip(skip).limit(query.limit).lean().exec(),
@@ -189,8 +290,9 @@ export class MongooseProductsRepository implements ProductsRepositoryPort {
   }
 
   async create(input: CreateProductInput): Promise<ProductDetail> {
+    const category = await this.validateAttributes(input.categorySlug, input.attributes ?? {});
     try {
-      const created = await this.productModel.create(input);
+      const created = await this.productModel.create({ ...input, categoryName: category.name });
       const lean = created.toObject();
       return toProductDetail(lean as Product & { _id: unknown }, []);
     } catch (error: unknown) {
@@ -210,15 +312,29 @@ export class MongooseProductsRepository implements ProductsRepositoryPort {
     const filter: FilterQuery<ProductDocument> = isValidObjectId(id)
       ? { $or: [{ _id: id }, { slug: id }, { code: id }] }
       : { $or: [{ slug: id }, { code: id }] };
+    const existing = await this.productModel.findOne(filter).lean().exec();
+    if (!existing) return null;
+    const { expectedUpdatedAt, ...changes } = input;
+    if (changes.categorySlug !== undefined || changes.attributes !== undefined || changes.categoryName !== undefined) {
+      const category = await this.validateAttributes(
+        changes.categorySlug ?? existing.categorySlug,
+        changes.attributes ?? existing.attributes ?? {},
+      );
+      changes.categoryName = category.name;
+    }
 
     const updated = await this.productModel
-      .findOneAndUpdate(filter, { $set: input }, { new: true })
+      .findOneAndUpdate({
+        _id: existing._id,
+        ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
+      }, { $set: changes }, { new: true })
       .lean()
       .exec();
 
     if (!updated) {
-      return null;
+      throw new ConflictException('Sản phẩm hoặc tồn kho đã thay đổi. Mở lại chi tiết trước khi lưu.');
     }
+    if (existing.slug !== updated.slug) await this.cache.del(`cache:product:${existing.slug}`).catch(() => undefined);
     return toProductDetail(updated as Product & { _id: unknown }, []);
   }
 
@@ -228,6 +344,7 @@ export class MongooseProductsRepository implements ProductsRepositoryPort {
       : { $or: [{ slug: id }, { code: id }] };
 
     const deleted = await this.productModel.findOneAndDelete(filter).lean().exec();
+    if (deleted) await this.cache.del(`cache:product:${deleted.slug}`).catch(() => undefined);
     return Boolean(deleted);
   }
 

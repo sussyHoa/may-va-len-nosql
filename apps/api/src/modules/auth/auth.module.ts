@@ -1,7 +1,7 @@
 import { Module, OnModuleInit, Inject } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthController } from './auth.controller.js';
-import { AuthService, hashPassword } from './auth.service.js';
+import { AuthService, DEMO_ADMIN_PASSWORD, hashPassword } from './auth.service.js';
 import { User, UserSchema } from './user.schema.js';
 import {
   MongooseUsersRepository,
@@ -29,18 +29,22 @@ export class AuthModule implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    if (process.env.SKIP_CATALOG_SEED === 'true') return;
+    const production = process.env.NODE_ENV === 'production';
+    const email = process.env.ADMIN_EMAIL?.trim().toLowerCase() || (production ? '' : 'admin@mayvalen.vn');
+    const password = process.env.ADMIN_PASSWORD || (production ? '' : DEMO_ADMIN_PASSWORD);
+    if (process.env.SKIP_CATALOG_SEED === 'true' || (production && (!email || password.length < 12))) return;
     try {
-      const existingAdmin = await this.usersRepository.findByEmail('admin@mayvalen.vn');
+      const existingAdmin = await this.usersRepository.findByEmail(email);
       if (!existingAdmin) {
         await this.usersRepository.create({
           fullName: 'An Nguyễn (Quản trị viên)',
-          email: 'admin@mayvalen.vn',
-          passwordHash: hashPassword('handmade_admin_2026'),
+          email,
+          passwordHash: hashPassword(password),
           phone: '0901234567',
           role: 'admin',
         });
       }
+      if (production) return;
       const existingCustomer = await this.usersRepository.findByEmail('minhanh@email.com');
       if (!existingCustomer) {
         await this.usersRepository.create({

@@ -1,6 +1,8 @@
 import { Module, OnModuleInit } from '@nestjs/common';
 import { InjectModel, MongooseModule } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import { RedisModule } from '../../database/redis/redis.module.js';
+import { AuthModule } from '../auth/auth.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { Review, type ReviewDocument, ReviewSchema } from './review.schema.js';
@@ -13,6 +15,8 @@ import {
 
 @Module({
   imports: [
+    AuthModule,
+    RedisModule,
     ProductsModule,
     OrdersModule,
     MongooseModule.forFeature([{ name: Review.name, schema: ReviewSchema }]),

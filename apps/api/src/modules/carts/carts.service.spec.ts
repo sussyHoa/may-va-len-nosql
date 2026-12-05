@@ -129,4 +129,20 @@ describe('CartsService (Redis cart & product cache with TTL)', () => {
     const guestAfterMerge = await service.getCart('guest', 'sess-202');
     expect(guestAfterMerge.items).toHaveLength(0);
   });
+
+  it('preserves separately personalized lines for the same SKU after login', async () => {
+    for (const [owner, id, engravedName] of [
+      ['user', 'user-1', 'Bé Bắp'],
+      ['guest', 'guest-1', 'Bé Mây'],
+    ] as const) {
+      await service.upsertCartItem(owner, id, {
+        productSlug: sampleProduct.slug,
+        variantSku: sampleProduct.variants[0]!.sku,
+        quantity: 1,
+        customOptions: { engravedName },
+      });
+    }
+    const merged = await service.mergeGuestCart({ guestSessionId: 'guest-1', userId: 'user-1' });
+    expect(merged.items.map((item) => item.customOptions?.engravedName)).toEqual(['Bé Bắp', 'Bé Mây']);
+  });
 });

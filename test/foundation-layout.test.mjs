@@ -56,7 +56,9 @@ test('the repository owns exactly one npm lockfile', () => {
 });
 
 test('Docker Compose defines persistent healthy database services', () => {
-  const result = spawnSync('docker', ['compose', '-f', 'compose.yaml', 'config', '--format', 'json'], {
+  const standalone = process.env.DOCKER_COMPOSE_BIN;
+  const args = ['-f', 'compose.yaml', 'config', '--format', 'json'];
+  const result = spawnSync(standalone || 'docker', standalone ? args : ['compose', ...args], {
     cwd: root,
     encoding: 'utf8',
   });

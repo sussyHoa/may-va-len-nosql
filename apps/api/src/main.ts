@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { INestApplication } from '@nestjs/common';
 import { AppModule } from './app.module.js';
 import { loadEnvironment } from './config/environment.js';
@@ -27,6 +28,7 @@ function loadRootEnvFile(): void {
 }
 
 export function configureApiApp(app: INestApplication): INestApplication {
+  (app as NestExpressApplication).useBodyParser('json', { limit: '1100kb' });
   app.setGlobalPrefix('api/v1');
   app.enableCors({
     origin: true,

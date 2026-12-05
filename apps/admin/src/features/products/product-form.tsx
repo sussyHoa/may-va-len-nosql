@@ -3,7 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   CreateProductInputSchema,
+  type CategorySummary,
   type CreateProductInput,
+  type ProductDetail,
+  type ProductType,
+  type ProductVariant,
   type ProductSummary,
   type VisualTheme,
 } from '@handmade/shared-types';
@@ -16,12 +20,18 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export interface ProductFormProps {
-  initialProduct?: ProductSummary | null;
+  initialProduct?: ProductSummary | ProductDetail | null;
+  categories?: CategorySummary[];
   onSubmit: (payload: CreateProductInput) => void | Promise<void>;
   onCancel?: () => void;
 }
 
-export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormProps) {
+type VariantFields = Omit<ProductVariant, 'stock' | 'priceVnd'> & { stock: string; priceVnd: string };
+const defaultVariant: VariantFields = {
+  sku: '', color: 'Cam san hô', weightOrSize: '125g', stock: '24', priceVnd: '',
+};
+
+export function ProductForm({ initialProduct, categories, onSubmit, onCancel }: ProductFormProps) {
   const [code, setCode] = useState(initialProduct?.code ?? '');
   const [slug, setSlug] = useState(initialProduct?.slug ?? '');
   const [name, setName] = useState(initialProduct?.name ?? '');
@@ -33,12 +43,13 @@ export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormP
   const [visualTheme, setVisualTheme] = useState<VisualTheme>(
     initialProduct?.visualTheme ?? 'coral',
   );
-  const [variantColor, setVariantColor] = useState('Cam san hô');
-  const [variantWeightOrSize, setVariantWeightOrSize] = useState('125g');
-  const [variantStockInput, setVariantStockInput] = useState(
-    initialProduct ? String(initialProduct.stock) : '24',
-  );
+  const [productType, setProductType] = useState<ProductType | ''>(initialProduct?.productType ?? '');
+  const [variants, setVariants] = useState<VariantFields[]>([defaultVariant]);
+  const [attributes, setAttributes] = useState<Record<string, unknown>>({});
+  const [chartPdfUrl, setChartPdfUrl] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const category = categories?.find((entry) => entry.slug === categorySlug);
 
   useEffect(() => {
     setCode(initialProduct?.code ?? '');
@@ -48,7 +59,16 @@ export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormP
     setPriceVndInput(initialProduct ? String(initialProduct.priceVnd) : '');
     setStockInput(initialProduct ? String(initialProduct.stock) : '');
     setVisualTheme(initialProduct?.visualTheme ?? 'coral');
-    setVariantStockInput(initialProduct ? String(initialProduct.stock) : '24');
+    setProductType(initialProduct?.productType ?? '');
+    const detail = initialProduct && 'variants' in initialProduct ? initialProduct : null;
+    setAttributes(detail?.attributes ?? {});
+    setChartPdfUrl(detail?.kitResources?.chartPdfUrl ?? '');
+    setVideoUrl(detail?.kitResources?.videoUrl ?? '');
+    setVariants(detail
+      ? detail.variants.map((variant) => ({
+          ...variant, stock: String(variant.stock), priceVnd: String(variant.priceVnd),
+        }))
+      : [{ ...defaultVariant, stock: initialProduct ? String(initialProduct.stock) : '24' }]);
     setErrorMessage(null);
   }, [initialProduct]);
 
@@ -58,38 +78,44 @@ export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormP
 
     const priceVnd = priceVndInput.trim() === '' ? Number.NaN : Number(priceVndInput);
     const stock = stockInput.trim() === '' ? Number.NaN : Number(stockInput);
-    const variantStock =
-      variantStockInput.trim() === '' ? Number.NaN : Number(variantStockInput);
+    const detail = initialProduct && 'variants' in initialProduct ? initialProduct : null;
 
     const candidate = {
       code: code.trim(),
       slug: slug.trim(),
       name: name.trim(),
       categorySlug,
-      categoryName: CATEGORY_LABELS[categorySlug] ?? 'Len sợi',
+      categoryName: category?.name ?? CATEGORY_LABELS[categorySlug] ?? categorySlug,
+      productType: productType || undefined,
       priceVnd,
       stock,
-      status: 'active' as const,
+      status: initialProduct?.status ?? 'active',
       visualTheme,
       featured: initialProduct?.featured ?? false,
       ratingAverage: initialProduct?.ratingAverage ?? 4.9,
       ratingCount: initialProduct?.ratingCount ?? 0,
-      shortDescription: 'Sản phẩm thủ công tuyển chọn tại Mây & Len.',
-      descriptionTitle: name.trim(),
-      descriptionParagraphs: ['Nguyên liệu an toàn, kiểm định kỹ trước khi đóng gói.'],
-      recommendedUses: [],
-      careInstructions: [],
-      benefits: [],
-      specifications: [{ label: 'Mã sản phẩm', value: code.trim() }],
-      variants: [
-        {
-          sku: `${code.trim() || 'SKU'}-V1`,
-          color: variantColor.trim() || 'Mặc định',
-          weightOrSize: variantWeightOrSize.trim() || 'Tiêu chuẩn',
-          priceVnd: Number.isNaN(priceVnd) ? 0 : priceVnd,
-          stock: Number.isNaN(variantStock) ? 0 : variantStock,
-        },
-      ],
+      imageUrl: initialProduct?.imageUrl,
+      tag: initialProduct?.tag,
+      compareAtPriceVnd: initialProduct?.compareAtPriceVnd,
+      shortDescription: detail?.shortDescription ?? '',
+      descriptionTitle: detail?.descriptionTitle ?? name.trim(),
+      descriptionParagraphs: detail?.descriptionParagraphs ?? [],
+      recommendedUses: detail?.recommendedUses ?? [],
+      careInstructions: detail?.careInstructions ?? [],
+      benefits: detail?.benefits ?? [],
+      specifications: detail?.specifications ?? [{ label: 'Mã sản phẩm', value: code.trim() }],
+      attributes: Object.fromEntries(Object.entries(attributes).filter(([, value]) => value !== '')),
+      kitResources: {
+        chartPdfUrl: chartPdfUrl.trim() || undefined,
+        videoUrl: videoUrl.trim() || undefined,
+      },
+      variants: variants.map((variant, index) => ({
+        ...variant,
+        sku: variant.sku.trim() || `${code.trim() || 'SKU'}-V${index + 1}`,
+        dyeLot: variant.dyeLot?.trim() || undefined,
+        stock: variant.stock.trim() ? Number(variant.stock) : Number.NaN,
+        priceVnd: variant.priceVnd.trim() ? Number(variant.priceVnd) : priceVnd,
+      })),
     };
 
     const parsed = CreateProductInputSchema.safeParse(candidate);
@@ -100,6 +126,10 @@ export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormP
     }
 
     await onSubmit(parsed.data);
+  }
+
+  function editVariant(index: number, changes: Partial<VariantFields>) {
+    setVariants((current) => current.map((variant, id) => id === index ? { ...variant, ...changes } : variant));
   }
 
   return (
@@ -165,12 +195,17 @@ export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormP
             value={categorySlug}
             onChange={(e) => setCategorySlug(e.target.value)}
           >
-            <option value="len-soi">Len sợi</option>
-            <option value="bo-kit-diy">Bộ kit DIY</option>
-            <option value="handmade">Handmade</option>
-            <option value="dung-cu">Dụng cụ</option>
+            {(categories?.length ? categories : Object.entries(CATEGORY_LABELS).map(([slug, name]) => ({ slug, name })))
+              .map(({ slug: option, name: label }) => <option value={option} key={option}>{label}</option>)}
           </select>
         </div>
+        <label className="field">Loại sản phẩm
+          <select value={productType} onChange={(event) => setProductType(event.target.value as ProductType | '')}>
+            <option value="">Theo danh mục mặc định</option>
+            <option value="yarn">Len sợi</option><option value="tool">Dụng cụ</option>
+            <option value="handmade">Handmade</option><option value="kit">Bộ kit DIY</option>
+          </select>
+        </label>
         <div className="field">
           <label htmlFor="admin-product-price">Giá bán (VND)</label>
           <input
@@ -192,35 +227,60 @@ export function ProductForm({ initialProduct, onSubmit, onCancel }: ProductFormP
             placeholder="124"
           />
         </div>
-        <div className="field">
-          <label htmlFor="admin-variant-color">Màu biến thể</label>
-          <input
-            id="admin-variant-color"
-            value={variantColor}
-            onChange={(e) => setVariantColor(e.target.value)}
-            placeholder="Cam san hô"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="admin-variant-size">Trọng lượng / Kích cỡ</label>
-          <input
-            id="admin-variant-size"
-            value={variantWeightOrSize}
-            onChange={(e) => setVariantWeightOrSize(e.target.value)}
-            placeholder="125g"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="admin-variant-stock">Tồn kho biến thể</label>
-          <input
-            id="admin-variant-stock"
-            type="number"
-            value={variantStockInput}
-            onChange={(e) => setVariantStockInput(e.target.value)}
-            placeholder="24"
-          />
-        </div>
+        {category?.attributeTemplate?.map(({ key, label, type, options, required }) => {
+          const value = String(attributes[key] ?? '');
+          const change = (raw: string) => setAttributes((current) => ({
+            ...current,
+            [key]: raw === '' ? '' : type === 'number' ? Number(raw) : type === 'boolean' ? raw === 'true' : raw,
+          }));
+          return (
+            <label className="field" key={key}>{label}{required ? ' *' : ''}
+              {type === 'select' || type === 'boolean' ? (
+                <select value={value} onChange={(event) => change(event.target.value)}>
+                  <option value="">Chọn giá trị</option>
+                  {type === 'boolean' ? (
+                    <><option value="true">Có</option><option value="false">Không</option></>
+                  ) : options?.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              ) : <input type={type === 'number' ? 'number' : 'text'} value={value} onChange={(event) => change(event.target.value)} />}
+            </label>
+          );
+        })}
+        {(productType === 'kit' || (!productType && categorySlug === 'bo-kit-diy')) && (
+          <>
+            <label className="field">Link chart móc PDF
+              <input type="url" value={chartPdfUrl} onChange={(event) => setChartPdfUrl(event.target.value)} />
+            </label>
+            <label className="field">Link video hướng dẫn
+              <input type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} />
+            </label>
+          </>
+        )}
       </div>
+      <h3>Biến thể và lô nhuộm</h3>
+      {variants.map((variant, index) => (
+        <fieldset className="form-grid" key={index}>
+          <legend>Biến thể {index + 1}</legend>
+          <label className="field">Mã SKU<input value={variant.sku} placeholder={`${code || 'SKU'}-V${index + 1}`}
+            onChange={(event) => editVariant(index, { sku: event.target.value })} /></label>
+          <label className="field">Màu biến thể<input value={variant.color}
+            onChange={(event) => editVariant(index, { color: event.target.value })} /></label>
+          <label className="field">Trọng lượng / Kích cỡ<input value={variant.weightOrSize}
+            onChange={(event) => editVariant(index, { weightOrSize: event.target.value })} /></label>
+          <label className="field">Lô nhuộm<input value={variant.dyeLot ?? ''}
+            onChange={(event) => editVariant(index, { dyeLot: event.target.value })} /></label>
+          <label className="field">Tồn kho biến thể<input type="number" min="0" value={variant.stock}
+            onChange={(event) => editVariant(index, { stock: event.target.value })} /></label>
+          <label className="field">Giá biến thể (VND)<input type="number" min="0" value={variant.priceVnd}
+            onChange={(event) => editVariant(index, { priceVnd: event.target.value })} /></label>
+          <button type="button" className="mini-btn" onClick={() =>
+            setVariants((current) => current.filter((_, id) => id !== index))}>Xóa biến thể</button>
+        </fieldset>
+      ))}
+      <button type="button" className="mini-btn" onClick={() =>
+        setVariants((current) => [...current, { ...defaultVariant, color: '', weightOrSize: '', stock: '0' }])}>
+        Thêm biến thể
+      </button>
 
       <div style={{ marginTop: '20px', display: 'flex', gap: '10px' }}>
         <button type="submit" className="btn btn-primary">

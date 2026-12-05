@@ -4,11 +4,15 @@ import React, { useEffect, useState } from 'react';
 import {
   formatVnd,
   type CatalogStats,
+  type AuthSession,
+  type CategorySummary,
   type CreateProductInput,
+  type ProductDetail,
   type ProductSummary,
 } from '@handmade/shared-types';
 import { AdminProductsTable } from '@/features/products/admin-products-table';
 import { ProductForm } from '@/features/products/product-form';
+import { StaffLogin } from '@/features/staff-login';
 import {
   createAdminProduct,
   deleteAdminProduct,
@@ -26,20 +30,24 @@ interface HealthReadySnapshot {
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<ProductSummary[]>([]);
+  const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [stats, setStats] = useState<CatalogStats | null>(null);
   const [health, setHealth] = useState<HealthReadySnapshot | null>(null);
-  const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ProductDetail | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
 
   async function refreshProducts() {
     try {
-      const [response, statsRes, healthRes] = await Promise.all([
-        listAdminProducts(),
+      const [response, statsRes, healthRes, categoriesRes] = await Promise.all([
+        listAdminProducts(undefined, session?.accessToken),
         fetch(`${DEFAULT_API_BASE}/products/stats`, { cache: 'no-store' }).catch(() => null),
         fetch(`${DEFAULT_API_BASE}/health/ready`, { cache: 'no-store' }).catch(() => null),
+        fetch(`${DEFAULT_API_BASE}/categories`, { cache: 'no-store' }).catch(() => null),
       ]);
       setProducts(response.items);
+      if (categoriesRes?.ok) setCategories((await categoriesRes.json()).items);
       if (statsRes?.ok) {
         setStats((await statsRes.json()) as CatalogStats);
       }
@@ -52,16 +60,18 @@ export default function AdminProductsPage() {
   }
 
   useEffect(() => {
-    void refreshProducts();
-  }, []);
+    if (session) void refreshProducts();
+  }, [session]);
 
   async function handleFormSubmit(payload: CreateProductInput) {
     try {
       if (editingProduct) {
-        await updateAdminProduct(editingProduct.id, payload);
+        await updateAdminProduct(editingProduct.id, {
+          ...payload, expectedUpdatedAt: editingProduct.updatedAt,
+        }, undefined, session?.accessToken);
         setFeedback(`Đã cập nhật sản phẩm "${payload.name}"`);
       } else {
-        await createAdminProduct(payload);
+        await createAdminProduct(payload, undefined, session?.accessToken);
         setFeedback(`Đã tạo sản phẩm "${payload.name}"`);
       }
       setEditingProduct(null);
@@ -74,13 +84,29 @@ export default function AdminProductsPage() {
 
   async function handleDelete(product: ProductSummary) {
     try {
-      await deleteAdminProduct(product.id);
+      await deleteAdminProduct(product.id, undefined, session?.accessToken);
       setFeedback(`Đã xóa sản phẩm "${product.name}"`);
       await refreshProducts();
     } catch (error) {
       setFeedback((error as Error).message);
     }
   }
+
+  async function handleEdit(product: ProductSummary) {
+    try {
+      const response = await fetch(`${DEFAULT_API_BASE}/products/${encodeURIComponent(product.slug)}`, {
+        cache: 'no-store',
+        headers: session ? { Authorization: `Bearer ${session.accessToken}` } : undefined,
+      });
+      if (!response.ok) throw new Error(`Không thể tải chi tiết sản phẩm (HTTP ${response.status})`);
+      setEditingProduct(await response.json());
+      setShowForm(true);
+    } catch (error) {
+      setFeedback((error as Error).message);
+    }
+  }
+
+  if (!session) return <StaffLogin onLogin={setSession} />;
 
   return (
     <div>
@@ -202,6 +228,7 @@ export default function AdminProductsPage() {
       {showForm || editingProduct ? (
         <ProductForm
           initialProduct={editingProduct}
+          categories={categories}
           onSubmit={handleFormSubmit}
           onCancel={() => {
             setEditingProduct(null);
@@ -212,10 +239,7 @@ export default function AdminProductsPage() {
 
       <AdminProductsTable
         products={products}
-        onEdit={(product) => {
-          setEditingProduct(product);
-          setShowForm(true);
-        }}
+        onEdit={handleEdit}
         onDelete={handleDelete}
       />
     </div>

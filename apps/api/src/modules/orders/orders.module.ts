@@ -5,6 +5,9 @@ import type { OrderDetail } from '@handmade/shared-types';
 import { ActivityLogsModule } from '../activity-logs/activity-logs.module.js';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { RedisModule } from '../../database/redis/redis.module.js';
+import { VnpayService } from './vnpay.service.js';
+import { Review, ReviewSchema } from '../reviews/review.schema.js';
 import { CartsModule } from '../carts/carts.module.js';
 import { CartsService } from '../carts/carts.service.js';
 import { ProductsModule } from '../products/products.module.js';
@@ -70,14 +73,16 @@ export class BestEffortOrderSideEffectsAdapter implements OrderSideEffectsPort {
 @Module({
   imports: [
     AuthModule,
+    RedisModule,
     ProductsModule,
     CartsModule,
     ActivityLogsModule,
     RecommendationsModule,
-    MongooseModule.forFeature([{ name: Order.name, schema: OrderSchema }]),
+    MongooseModule.forFeature([{ name: Order.name, schema: OrderSchema }, { name: Review.name, schema: ReviewSchema }]),
   ],
   controllers: [OrdersController],
   providers: [
+    VnpayService,
     MongooseOrdersRepository,
     {
       provide: ORDERS_REPOSITORY,

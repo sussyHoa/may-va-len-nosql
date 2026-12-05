@@ -1,0 +1,130 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
+
+interface AdminUserRow {
+  id: string;
+  fullName: string;
+  email: string;
+  role: 'customer' | 'artisan' | 'admin';
+  phone: string;
+  createdAt: string;
+}
+
+export default function AdminCustomersPage() {
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [roleFilter, setRoleFilter] = useState<string>('');
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  async function loadUsers() {
+    const res = await fetch(`${API_BASE}/nosql-lab/users`, { cache: 'no-store' }).catch(() => null);
+    if (res?.ok) {
+      const json = (await res.json()) as { items?: AdminUserRow[] };
+      setUsers(json.items ?? []);
+    }
+  }
+
+  useEffect(() => {
+    void loadUsers();
+  }, []);
+
+  async function handleRoleChange(user: AdminUserRow, nextRole: string) {
+    setFeedback(null);
+    const res = await fetch(`${API_BASE}/nosql-lab/users/${user.id}/role`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: nextRole }),
+    });
+    if (res.ok) {
+      setFeedback(`Đã cập nhật vai trò của ${user.fullName} thành ${nextRole.toUpperCase()}.`);
+      await loadUsers();
+    }
+  }
+
+  const visible = users.filter((u) => (roleFilter ? u.role === roleFilter : true));
+
+  return (
+    <div>
+      <div className="admin-head">
+        <div>
+          <span className="eyebrow">MongoDB Collection: nguoi_dung • RBAC</span>
+          <h1>Quản lý Khách hàng &amp; Phân quyền RBAC</h1>
+          <p>Phân quyền trực tiếp giữa Khách hàng (Customer), Thợ móc len (Artisan) và Quản trị viên (Admin).</p>
+        </div>
+        <select
+          className="admin-search"
+          aria-label="Lọc theo vai trò"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+          style={{ width: '210px' }}
+        >
+          <option value="">Tất cả vai trò ({users.length})</option>
+          <option value="customer">Customer (Khách hàng)</option>
+          <option value="artisan">Artisan (Thợ thủ công)</option>
+          <option value="admin">Admin (Quản trị)</option>
+        </select>
+      </div>
+
+      {feedback ? (
+        <div
+          role="status"
+          style={{
+            marginBottom: '18px',
+            padding: '12px 16px',
+            borderRadius: '12px',
+            background: '#e6f4ee',
+            color: '#1e6b52',
+            fontWeight: 600,
+          }}
+        >
+          {feedback}
+        </div>
+      ) : null}
+
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Họ tên</th>
+              <th>Email</th>
+              <th>Vai trò hiện tại</th>
+              <th>Ngày tạo</th>
+              <th>Đổi quyền RBAC</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((u) => (
+              <tr key={u.id}>
+                <td><strong>{u.fullName}</strong></td>
+                <td className="muted">{u.email}</td>
+                <td>
+                  <span className={`status ${u.role === 'admin' ? 'done' : 'pending'}`}>
+                    {u.role.toUpperCase()}
+                  </span>
+                </td>
+                <td className="muted" style={{ fontSize: '.84rem' }}>
+                  {new Date(u.createdAt).toLocaleDateString('vi-VN')}
+                </td>
+                <td>
+                  <select
+                    aria-label={`Đổi quyền cho ${u.fullName}`}
+                    value={u.role}
+                    onChange={(e) => void handleRoleChange(u, e.target.value)}
+                    style={{ height: '34px', padding: '0 10px', borderRadius: '8px', border: '1px solid var(--line)' }}
+                  >
+                    <option value="customer">customer</option>
+                    <option value="artisan">artisan</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

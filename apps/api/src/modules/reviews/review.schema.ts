@@ -23,6 +23,15 @@ export class Review {
   @Prop({ type: String, required: true })
   comment!: string;
 
+  @Prop({ type: String })
+  title?: string;
+
+  @Prop({ type: String, index: true })
+  userId?: string;
+
+  @Prop({ type: String })
+  voucherOrderCode?: string;
+
   @Prop({ type: String, required: false })
   variantLabel?: string;
 
@@ -41,3 +50,4 @@ export class Review {
 
 export const ReviewSchema = SchemaFactory.createForClass(Review);
 ReviewSchema.index({ productSlug: 1, createdAt: -1 });
+ReviewSchema.index({ orderCode: 1, productSlug: 1 }, { unique: true });

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import { REDIS_KV_STORE, type RedisKeyValueStorePort } from '../../database/redis/redis-kv.service.js';
 import {
   CreateReviewInputSchema,
   type ReviewSummary,
@@ -16,13 +17,18 @@ import { Product, type ProductDocument } from '../products/product.schema.js';
 import { Review, type ReviewDocument } from './review.schema.js';
 
 export const REVIEWS_REPOSITORY = Symbol('REVIEWS_REPOSITORY');
+const stars = [1, 2, 3, 4, 5];
+const countRatings = Object.fromEntries(stars.map((rating) => [
+  `star${rating}`, { $sum: { $cond: [{ $eq: ['$rating', rating] }, 1, 0] } },
+]));
 
 export interface ReviewsRepositoryPort {
-  isCompletedOrderForProduct(orderCode: string, productSlug: string): Promise<boolean>;
-  create(input: Omit<ReviewSummary, 'id' | 'createdAt'>): Promise<ReviewSummary>;
+  isCompletedOrderForProduct(orderCode: string, productSlug: string, userId?: string): Promise<boolean>;
+  create(input: Omit<ReviewSummary, 'id' | 'createdAt'>, userId?: string): Promise<ReviewSummary>;
   findAll(productSlug?: string): Promise<ReviewSummary[]>;
   replyToReview(id: string, reply: string): Promise<ReviewSummary | null>;
   syncProductRatings?(): Promise<{ syncedProducts: number }>;
+  availableVouchers?(userId: string): Promise<string[]>;
 }
 
 function toReviewSummary(doc: Review & { _id: unknown }): ReviewSummary {
@@ -34,6 +40,7 @@ function toReviewSummary(doc: Review & { _id: unknown }): ReviewSummary {
     authorName: doc.authorName,
     rating: Math.trunc(doc.rating),
     comment: doc.comment,
+    title: doc.title,
     variantLabel: doc.variantLabel,
     photos: Array.isArray(doc.photos) ? doc.photos : [],
     verifiedPurchase: Boolean(doc.verifiedPurchase),
@@ -51,17 +58,17 @@ export class MongooseReviewsRepository implements ReviewsRepositoryPort {
     private readonly orderModel: Model<OrderDocument>,
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
+    @Inject(REDIS_KV_STORE)
+    private readonly cache: RedisKeyValueStorePort,
   ) {}
 
-  async isCompletedOrderForProduct(orderCode: string, productSlug: string): Promise<boolean> {
-    if (orderCode.startsWith('ML-SEED-')) {
-      return true;
-    }
+  async isCompletedOrderForProduct(orderCode: string, productSlug: string, userId?: string): Promise<boolean> {
     const order = await this.orderModel
       .findOne({
         orderCode,
         status: 'COMPLETED',
         'items.productSlug': productSlug,
+        ...(userId ? { userId } : {}),
       })
       .lean()
       .exec();
@@ -69,25 +76,32 @@ export class MongooseReviewsRepository implements ReviewsRepositoryPort {
     return Boolean(order);
   }
 
-  async create(input: Omit<ReviewSummary, 'id' | 'createdAt'>): Promise<ReviewSummary> {
+  async create(input: Omit<ReviewSummary, 'id' | 'createdAt'>, userId?: string): Promise<ReviewSummary> {
     const product = await this.productModel.findOne({ slug: input.productSlug }).lean().exec();
     const created = await this.reviewModel.create({
       ...input,
+      userId,
       photos: input.photos ?? [],
       productName: product?.name ?? input.productName,
+    }).catch((error: unknown) => {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
+        throw new ConflictException('Sản phẩm này trong đơn hàng đã được đánh giá');
+      }
+      throw error;
     });
     const summary = toReviewSummary(created.toObject() as Review & { _id: unknown });
 
     // Subset Pattern (Spec UC06 & 4.2): push latest review keeping top 3 ($slice: 3)
     // and recalculate ratingAverage / ratingCount on san_pham
     const [stats] = await this.reviewModel
-      .aggregate<{ avgRating: number; count: number }>([
+      .aggregate<{ avgRating: number; count: number; [star: `star${number}`]: number }>([
         { $match: { productSlug: input.productSlug } },
         {
           $group: {
             _id: '$productSlug',
             avgRating: { $avg: '$rating' },
             count: { $sum: 1 },
+            ...countRatings,
           },
         },
       ])
@@ -115,18 +129,28 @@ export class MongooseReviewsRepository implements ReviewsRepositoryPort {
           $set: {
             ratingAverage: stats ? Math.round(stats.avgRating * 10) / 10 : summary.rating,
             ratingCount: stats ? stats.count : 1,
+            ratingBreakdown: Object.fromEntries(stars.map((rating) => [
+              String(rating), stats?.[`star${rating}`] ?? 0,
+            ])),
           },
         },
       )
       .exec();
 
+    await this.cache.del(`cache:product:${input.productSlug}`).catch(() => undefined);
     return summary;
   }
 
   async findAll(productSlug?: string): Promise<ReviewSummary[]> {
     const filter = productSlug ? { productSlug } : {};
-    const docs = await this.reviewModel.find(filter).sort({ createdAt: -1 }).lean().exec();
+    const docs = await this.reviewModel.find(filter).sort({ createdAt: -1 }).limit(30).lean().exec();
     return docs.map((doc) => toReviewSummary(doc as Review & { _id: unknown }));
+  }
+
+  async availableVouchers(userId: string): Promise<string[]> {
+    const reviews = await this.reviewModel.find({ userId, voucherOrderCode: { $exists: false } })
+      .select('_id').sort({ createdAt: -1 }).limit(30).lean().exec();
+    return reviews.map(({ _id }) => `ML10${_id}`);
   }
 
   async replyToReview(id: string, reply: string): Promise<ReviewSummary | null> {
@@ -159,6 +183,7 @@ export class MongooseReviewsRepository implements ReviewsRepositoryPort {
             _id: '$productSlug',
             avgRating: { $avg: '$rating' },
             totalReviews: { $sum: 1 },
+            ...countRatings,
           },
         },
         {
@@ -167,6 +192,7 @@ export class MongooseReviewsRepository implements ReviewsRepositoryPort {
             slug: '$_id',
             ratingAverage: { $round: ['$avgRating', 1] },
             ratingCount: '$totalReviews',
+            ratingBreakdown: Object.fromEntries(stars.map((rating) => [String(rating), `$star${rating}`])),
             updatedAt: new Date(),
           },
         },
@@ -181,6 +207,9 @@ export class MongooseReviewsRepository implements ReviewsRepositoryPort {
       ])
       .exec();
 
+    for (const { _id: slug } of grouped) {
+      await this.cache.del(`cache:product:${slug}`).catch(() => undefined);
+    }
     return { syncedProducts: grouped.length };
   }
 }
@@ -192,7 +221,7 @@ export class ReviewsService {
     private readonly repository: ReviewsRepositoryPort,
   ) {}
 
-  async createReview(rawInput: unknown): Promise<ReviewSummary> {
+  async createReview(rawInput: unknown, userId?: string): Promise<ReviewSummary & { voucherCode?: string }> {
     const parsed = CreateReviewInputSchema.safeParse(rawInput);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -204,6 +233,7 @@ export class ReviewsService {
     const isCompleted = await this.repository.isCompletedOrderForProduct(
       input.orderCode,
       input.productSlug,
+      userId,
     );
     if (!isCompleted) {
       throw new ConflictException(
@@ -211,17 +241,23 @@ export class ReviewsService {
       );
     }
 
-    return this.repository.create({
+    const saved = await this.repository.create({
       productSlug: input.productSlug,
       productName: input.productSlug,
       orderCode: input.orderCode,
       authorName: input.authorName,
       rating: input.rating,
       comment: input.comment,
+      title: input.title,
       variantLabel: input.variantLabel,
       photos: input.photos ?? [],
       verifiedPurchase: true,
-    });
+    }, userId);
+    return userId ? { ...saved, voucherCode: `ML10${saved.id}` } : saved;
+  }
+
+  async listVouchers(userId: string) {
+    return { items: await this.repository.availableVouchers?.(userId) ?? [] };
   }
 
   async listReviews(productSlug?: string): Promise<{ items: ReviewSummary[] }> {

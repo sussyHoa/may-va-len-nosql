@@ -159,6 +159,23 @@ describe('OrdersService (COD Checkout & Atomic Inventory)', () => {
     expect(repo.getStock('tui-moc-daisy-mini')).toBe(3);
   });
 
+  it('compensates inventory when order persistence fails after reservation', async () => {
+    const failure = new Error('MongoDB refused the insert');
+    repo.createOrder = async () => { throw failure; };
+    await expect(service.placeOrder({
+      userId: 'user-1',
+      shippingAddress: {
+        recipientName: 'An Nguyễn',
+        phone: '0901234567',
+        street: '12 Nguyễn Văn Bảo',
+        district: 'Gò Vấp',
+        city: 'TP. Hồ Chí Minh',
+      },
+      items: [{ productSlug: 'tui-moc-daisy-mini', quantity: 2 }],
+    })).rejects.toBe(failure);
+    expect(repo.getStock('tui-moc-daisy-mini')).toBe(3);
+  });
+
   it('succeeds even when best-effort secondary hooks (Cassandra/Neo4j) throw errors', async () => {
     const failingSideEffectService = new OrdersService(repo, {
       async onOrderCommitted() {

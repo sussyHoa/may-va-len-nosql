@@ -10,6 +10,7 @@ import { ProductsModule } from './modules/products/products.module.js';
 import { RecommendationsModule } from './modules/recommendations/recommendations.module.js';
 import { ReviewsModule } from './modules/reviews/reviews.module.js';
 import { NosqlLabModule } from './modules/nosql-lab/nosql-lab.module.js';
+import { VouchersModule } from './modules/vouchers/vouchers.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { NosqlLabModule } from './modules/nosql-lab/nosql-lab.module.js';
     ActivityLogsModule,
     RecommendationsModule,
     NosqlLabModule,
+    VouchersModule,
   ],
 })
 export class AppModule {}

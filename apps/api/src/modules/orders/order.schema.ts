@@ -6,6 +6,7 @@ import type {
   OrderStatus,
   OrderStatusHistoryEntry,
   PaymentMethod,
+  PaymentStatus,
   ShippingAddress,
 } from '@handmade/shared-types';
 
@@ -28,6 +29,12 @@ export class Order {
   @Prop({ type: String, required: true, default: 'COD' })
   paymentMethod!: PaymentMethod;
 
+  @Prop({ type: String })
+  paymentStatus?: PaymentStatus;
+
+  @Prop({ type: String })
+  paymentTransactionNo?: string;
+
   @Prop({ type: Object, required: true })
   shippingAddress!: ShippingAddress;
 
@@ -36,6 +43,12 @@ export class Order {
 
   @Prop({ type: Number, required: true, min: 0 })
   subtotalVnd!: number;
+
+  @Prop({ type: Number, min: 0 })
+  discountVnd?: number;
+
+  @Prop({ type: String })
+  voucherCode?: string;
 
   @Prop({ type: Number, required: true, min: 0 })
   shippingFeeVnd!: number;
@@ -51,6 +64,9 @@ export class Order {
 
   @Prop({ type: Object, required: false })
   craftingAssignedTo?: CraftingAssignment;
+
+  @Prop({ type: String })
+  trackingNumber?: string;
 
   createdAt?: Date;
   updatedAt?: Date;

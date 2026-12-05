@@ -19,7 +19,7 @@ export interface AdminOrdersManagerProps {
   onUpdateOrderStatus: (
     orderCode: string,
     nextStatus: OrderStatus,
-    extra?: { note?: string; craftingAssignedTo?: CraftingAssignment },
+    extra?: { note?: string; craftingAssignedTo?: CraftingAssignment; trackingNumber?: string },
   ) => Promise<void> | void;
   onReplyReview?: (reviewId: string, replyText: string) => Promise<void> | void;
   onSyncRatings?: () => Promise<void> | void;
@@ -52,6 +52,57 @@ export function AdminOrdersManager({
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [selectedArtisans, setSelectedArtisans] = useState<Record<string, string>>({});
+  const [completionDates, setCompletionDates] = useState<Record<string, string>>({});
+  const [trackingNumbers, setTrackingNumbers] = useState<Record<string, string>>({});
+  const artisans = users.filter(({ role, status }) => role === 'artisan' && status === 'active');
+
+  function confirmedActions(order: OrderDetail) {
+    if (!order.items.some((item) => item.customOptions && Object.keys(item.customOptions).length)) {
+      return <button type="button" className="mini-btn" onClick={() =>
+        onUpdateOrderStatus(order.orderCode, 'PACKAGING')}>Chuyển đóng gói</button>;
+    }
+    const artisan = artisans.find(({ id }) => id === selectedArtisans[order.orderCode]);
+    return (
+      <div className="field">
+        <label>Thợ phụ trách
+          <select value={artisan?.id ?? ''} onChange={(event) => setSelectedArtisans((current) => ({
+            ...current, [order.orderCode]: event.target.value,
+          }))}>
+            <option value="">Chọn thợ</option>
+            {artisans.map(({ id, fullName }) => <option key={id} value={id}>{fullName}</option>)}
+          </select>
+        </label>
+        <label>Ngày dự kiến
+          <input type="date" value={completionDates[order.orderCode] ?? ''} onChange={(event) =>
+            setCompletionDates((current) => ({ ...current, [order.orderCode]: event.target.value }))} />
+        </label>
+        <button type="button" className="mini-btn" disabled={!artisan} onClick={() => {
+          if (!artisan) return;
+          void onUpdateOrderStatus(order.orderCode, 'CRAFTING', {
+            craftingAssignedTo: {
+              artisanId: artisan.id, artisanName: artisan.fullName,
+              estimatedCompletionDate: completionDates[order.orderCode] || undefined,
+            },
+          });
+        }}>Gán thợ móc</button>
+      </div>
+    );
+  }
+
+  function shippingActions(order: OrderDetail) {
+    const trackingNumber = trackingNumbers[order.orderCode]?.trim() ?? '';
+    return (
+      <div className="field">
+        <label>Mã vận đơn
+          <input value={trackingNumbers[order.orderCode] ?? ''} maxLength={80} onChange={(event) =>
+            setTrackingNumbers((current) => ({ ...current, [order.orderCode]: event.target.value }))} />
+        </label>
+        <button type="button" className="mini-btn" disabled={trackingNumber.length < 3} onClick={() =>
+          onUpdateOrderStatus(order.orderCode, 'SHIPPING', { trackingNumber })}>Giao hàng</button>
+      </div>
+    );
+  }
 
   const visibleOrders = orders.filter((order) =>
     statusFilter ? order.status === statusFilter : true,
@@ -191,7 +242,9 @@ export function AdminOrdersManager({
                                 .join(', ')}
                             </div>
                           ) : null}
-                          {col.nextStatus ? (
+                          {order.status === 'CONFIRMED' ? confirmedActions(order) : order.status === 'PACKAGING'
+                            ? shippingActions(order) : col.nextStatus &&
+                            !(order.status === 'PENDING' && order.paymentMethod === 'VNPAY_QR') ? (
                             <button
                               type="button"
                               className="mini-btn"
@@ -200,15 +253,6 @@ export function AdminOrdersManager({
                                 onUpdateOrderStatus(
                                   order.orderCode,
                                   col.nextStatus!,
-                                  col.nextStatus === 'CRAFTING'
-                                    ? {
-                                        note: 'Đã gán thợ thủ công bắt đầu móc từ Kanban',
-                                        craftingAssignedTo: {
-                                          artisanId: 'art_04',
-                                          artisanName: 'Vũ Lan Anh (Xưởng Đà Lạt)',
-                                        },
-                                      }
-                                    : undefined,
                                 )
                               }
                             >
@@ -260,48 +304,23 @@ export function AdminOrdersManager({
                     <div className="table-actions">
                       {order.status === 'PENDING' ? (
                         <>
-                          <button
+                          {order.paymentMethod === 'COD' && <button
                             type="button"
                             className="mini-btn"
                             onClick={() => onUpdateOrderStatus(order.orderCode, 'CONFIRMED')}
                           >
                             Xác nhận đơn
-                          </button>
-                          <button
+                          </button>}
+                          {(order.paymentMethod === 'COD' || order.paymentStatus === 'FAILED') && <button
                             type="button"
                             className="mini-btn"
                             onClick={() => onUpdateOrderStatus(order.orderCode, 'CANCELLED')}
                           >
                             Hủy &amp; Hoàn kho
-                          </button>
+                          </button>}
                         </>
                       ) : null}
-                      {order.status === 'CONFIRMED' ? (
-                        <>
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            onClick={() =>
-                              onUpdateOrderStatus(order.orderCode, 'CRAFTING', {
-                                note: 'Đã gán thợ thủ công bắt đầu móc',
-                                craftingAssignedTo: {
-                                  artisanId: 'art_04',
-                                  artisanName: 'Vũ Lan Anh (Xưởng Đà Lạt)',
-                                },
-                              })
-                            }
-                          >
-                            Gán thợ móc
-                          </button>
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            onClick={() => onUpdateOrderStatus(order.orderCode, 'COMPLETED')}
-                          >
-                            Hoàn thành
-                          </button>
-                        </>
-                      ) : null}
+                      {order.status === 'CONFIRMED' ? confirmedActions(order) : null}
                       {order.status === 'CRAFTING' ? (
                         <button
                           type="button"
@@ -316,17 +335,7 @@ export function AdminOrdersManager({
                         </button>
                       ) : null}
                       {order.status === 'PACKAGING' ? (
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          onClick={() =>
-                            onUpdateOrderStatus(order.orderCode, 'SHIPPING', {
-                              note: 'Đã bàn giao đơn vị vận chuyển',
-                            })
-                          }
-                        >
-                          Giao hàng
-                        </button>
+                        shippingActions(order)
                       ) : null}
                       {order.status === 'SHIPPING' ? (
                         <button

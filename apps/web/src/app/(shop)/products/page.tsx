@@ -1,35 +1,55 @@
 import React from 'react';
-import type { CategorySummary, ProductSort, ProductSummary } from '@handmade/shared-types';
+import type { CategorySummary, PaginatedProducts } from '@handmade/shared-types';
+import { ProductListQuerySchema } from '@handmade/shared-types';
 import { CatalogEmptyState } from '@/features/catalog/catalog-empty-state';
+import { ProductCard } from '@/features/catalog/product-card';
 import { fetchCategories, fetchProducts } from '@/features/catalog/catalog-api';
-import { ProductGrid } from '@/features/catalog/product-grid';
 
 export const dynamic = 'force-dynamic';
 
 export interface ProductsPageProps {
-  searchParams?: Promise<{
-    category?: string;
-    search?: string;
-    sort?: ProductSort;
-  }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
   const resolvedParams = (await searchParams) ?? {};
-  let products: ProductSummary[] = [];
+  const { attribute, minPriceVnd, maxPriceVnd, ...params } = resolvedParams;
+  const parsed = ProductListQuerySchema.safeParse({
+    ...params,
+    attribute: (typeof attribute === 'string' ? [attribute] : attribute)?.filter(Boolean),
+    minPriceVnd: minPriceVnd || undefined,
+    maxPriceVnd: maxPriceVnd || undefined,
+    category: params.category || undefined,
+    search: params.search || undefined,
+    dyeLot: params.dyeLot || undefined,
+    limit: 12,
+  });
+  const query = parsed.success ? parsed.data : null;
+  let result: PaginatedProducts | null = null;
   let categories: CategorySummary[] = [];
-  let loadError: string | null = null;
+  let loadError = parsed.success ? null : 'Bộ lọc hoặc khoảng giá không hợp lệ.';
 
   try {
-    const [productsRes, catsRes] = await Promise.all([
-      fetchProducts({ limit: 48 }),
-      fetchCategories(),
-    ]);
-    products = productsRes.items;
-    categories = catsRes;
-  } catch (error) {
-    loadError = (error as Error).message;
+    if (query) {
+      [result, categories] = await Promise.all([
+        fetchProducts(query, undefined, true),
+        fetchCategories(),
+      ]);
+    }
+  } catch {
+    loadError = 'Không thể tải danh sách sản phẩm. Vui lòng thử lại.';
   }
+
+  const paginationHref = (page: number) => {
+    const next = new URLSearchParams();
+    for (const [key, value] of Object.entries(resolvedParams)) {
+      for (const item of [value].flat()) {
+        if (item) next.append(key, item);
+      }
+    }
+    next.set('page', String(page));
+    return `/products?${next}`;
+  };
 
   return (
     <>
@@ -48,19 +68,91 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
       {loadError ? (
         <div className="container section">
           <CatalogEmptyState
-            title="Không thể tải danh sách sản phẩm"
-            description={`API hiện chưa phản hồi (${loadError}).`}
+            title={loadError}
           />
+          <a href="/products">Về danh sách sản phẩm</a>
         </div>
-      ) : (
-        <ProductGrid
-          products={products}
-          categories={categories}
-          initialCategory={resolvedParams.category}
-          initialSearch={resolvedParams.search}
-          initialSort={resolvedParams.sort ?? 'popular'}
-        />
-      )}
+      ) : query && result ? (
+        <div className="container shop-layout">
+          <form className="filter-panel" action="/products" aria-label="Bộ lọc sản phẩm">
+            <div className="field">
+              <label htmlFor="catalog-search">Tìm kiếm</label>
+              <input id="catalog-search" name="search" type="search" defaultValue={query.search} />
+            </div>
+            <div className="field">
+              <label htmlFor="catalog-category">Danh mục</label>
+              <select id="catalog-category" name="category" defaultValue={query.category ?? ''}>
+                <option value="">Tất cả sản phẩm</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.slug}>
+                    {[...(category.ancestors ?? []).map((ancestor) => ancestor.name), category.name].join(' / ')}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="catalog-min-price">Giá từ (₫)</label>
+              <input id="catalog-min-price" name="minPriceVnd" type="number" min="0" defaultValue={query.minPriceVnd} />
+            </div>
+            <div className="field">
+              <label htmlFor="catalog-max-price">Giá đến (₫)</label>
+              <input id="catalog-max-price" name="maxPriceVnd" type="number" min="0" defaultValue={query.maxPriceVnd} />
+            </div>
+            {result.facets?.map(({ key, label, options }) => {
+              const isDyeLot = key === 'dyeLot';
+              const selected = isDyeLot
+                ? query.dyeLot
+                : query.attribute?.find((value) => value.startsWith(`${key}:`))?.slice(key.length + 1);
+              const choices = selected && !options.some(({ value }) => value === selected)
+                ? [{ value: selected, count: 0 }, ...options]
+                : options;
+              if (!choices.length) return null;
+              const optionValue = (value: string) => isDyeLot ? value : `${key}:${value}`;
+              return (
+                <div className="field" key={key}>
+                  <label htmlFor={`facet-${key}`}>{label}</label>
+                  <select
+                    id={`facet-${key}`}
+                    name={isDyeLot ? 'dyeLot' : 'attribute'}
+                    defaultValue={selected ? optionValue(selected) : ''}
+                  >
+                    <option value="">Tất cả</option>
+                    {choices.map(({ value, count }) => (
+                      <option key={value} value={optionValue(value)}>{value} ({count})</option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+            <div className="field">
+              <label htmlFor="catalog-sort">Sắp xếp</label>
+              <select id="catalog-sort" name="sort" defaultValue={query.sort}>
+                <option value="popular">Nổi bật nhất</option>
+                <option value="price-asc">Giá thấp đến cao</option>
+                <option value="price-desc">Giá cao đến thấp</option>
+                <option value="newest">Mới nhất</option>
+              </select>
+            </div>
+            <button className="btn btn-primary" type="submit">Áp dụng bộ lọc</button>
+            <a href="/products">Xóa bộ lọc</a>
+          </form>
+          <section className="shop-products">
+            <div className="shop-toolbar">{result.total} sản phẩm</div>
+            {result.items.length ? (
+              <div className="product-grid">
+                {result.items.map((product) => <ProductCard key={product.id} product={product} />)}
+              </div>
+            ) : <CatalogEmptyState />}
+            {result.totalPages > 1 && (
+              <nav className="shop-toolbar" aria-label="Phân trang sản phẩm">
+                {result.page > 1 && <a href={paginationHref(result.page - 1)}>Trang trước</a>}
+                <span>Trang {result.page} / {result.totalPages}</span>
+                {result.page < result.totalPages && <a href={paginationHref(result.page + 1)}>Trang sau</a>}
+              </nav>
+            )}
+          </section>
+        </div>
+      ) : null}
     </>
   );
 }

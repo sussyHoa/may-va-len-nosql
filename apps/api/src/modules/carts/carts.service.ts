@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   CartItemInputSchema,
+  SetCartLineQuantitySchema,
   MergeCartInputSchema,
   type CartItemSnapshot,
   type CartSnapshot,
@@ -114,7 +115,7 @@ export class CartsService {
 
     const { productSlug, variantSku, quantity, customOptions } = parsed.data;
     const product = await this.getCachedProductBySlug(productSlug);
-    if (!product) {
+    if (!product || product.status !== 'active') {
       throw new NotFoundException(`Không tìm thấy sản phẩm "${productSlug}"`);
     }
 
@@ -122,6 +123,11 @@ export class CartsService {
       (variantSku
         ? product.variants.find((v) => v.sku === variantSku)
         : product.variants[0]) ?? null;
+    if (variantSku && !variant && (
+      product.variants.length || ![`${product.code}-DEFAULT`, `${product.code}-STD`].includes(variantSku)
+    )) {
+      throw new BadRequestException('Biến thể đã chọn không còn khả dụng');
+    }
 
     const resolvedSku = variant ? variant.sku : `${product.code}-DEFAULT`;
     const resolvedLabel = variant
@@ -190,6 +196,29 @@ export class CartsService {
     return this.computeSnapshot(ownerType, ownerId, items, ttl);
   }
 
+  async setQuantity(ownerType: 'guest' | 'user', ownerId: string, raw: unknown): Promise<CartSnapshot> {
+    const parsed = SetCartLineQuantitySchema.safeParse(raw);
+    if (!parsed.success) throw new BadRequestException('Số lượng hoặc thông tin sản phẩm không hợp lệ');
+    const { productSlug, variantSku, quantity, customOptions } = parsed.data;
+    const cart = await this.getCart(ownerType, ownerId);
+    const index = cart.items.findIndex((item) => item.productSlug === productSlug &&
+      item.variantSku === variantSku &&
+      JSON.stringify(item.customOptions ?? null) === JSON.stringify(customOptions ?? null));
+    if (index < 0) throw new NotFoundException('Không tìm thấy dòng sản phẩm trong giỏ hàng');
+    const items = [...cart.items];
+    const existing = items[index]!;
+    if (quantity) {
+      items[index] = { ...existing, quantity, lineTotalVnd: quantity * existing.unitPriceVnd };
+    } else {
+      items.splice(index, 1);
+    }
+    const ttl = this.getDefaultTtl(ownerType);
+    const key = this.buildCartKey(ownerType, ownerId);
+    if (items.length) await this.redisStore.setJson(key, items, ttl);
+    else await this.redisStore.del(key);
+    return this.computeSnapshot(ownerType, ownerId, items, items.length ? ttl : 0);
+  }
+
   async clearCart(ownerType: 'guest' | 'user', ownerId: string): Promise<void> {
     await this.redisStore.del(this.buildCartKey(ownerType, ownerId));
   }
@@ -209,21 +238,18 @@ export class CartsService {
     ]);
 
     const mergedMap = new Map<string, CartItemSnapshot>();
-    for (const item of userCart.items) {
-      mergedMap.set(`${item.productSlug}:${item.variantSku}`, { ...item });
-    }
-    for (const guestItem of guestCart.items) {
-      const mapKey = `${guestItem.productSlug}:${guestItem.variantSku}`;
+    for (const item of [...userCart.items, ...guestCart.items]) {
+      const mapKey = JSON.stringify([item.productSlug, item.variantSku, item.customOptions ?? null]);
       const existing = mergedMap.get(mapKey);
       if (existing) {
-        const nextQty = existing.quantity + guestItem.quantity;
+        const nextQty = existing.quantity + item.quantity;
         mergedMap.set(mapKey, {
           ...existing,
           quantity: nextQty,
           lineTotalVnd: nextQty * existing.unitPriceVnd,
         });
       } else {
-        mergedMap.set(mapKey, { ...guestItem });
+        mergedMap.set(mapKey, { ...item });
       }
     }
 

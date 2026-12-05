@@ -15,19 +15,28 @@ export interface CatalogQueryInput {
   page?: number;
   limit?: number;
   featured?: boolean;
+  dyeLot?: string;
+  minPriceVnd?: number;
+  maxPriceVnd?: number;
+  attribute?: string[];
 }
 
 export async function fetchProducts(
   query: CatalogQueryInput = {},
   baseUrl: string = DEFAULT_API_BASE,
+  faceted = false,
 ): Promise<PaginatedProducts> {
-  const url = new URL(`${baseUrl.replace(/\/$/, '')}/products`);
+  const url = new URL(`${baseUrl.replace(/\/$/, '')}/products${faceted ? '/search' : ''}`);
   if (query.category) url.searchParams.set('category', query.category);
   if (query.search) url.searchParams.set('search', query.search);
   if (query.sort) url.searchParams.set('sort', query.sort);
   if (query.page) url.searchParams.set('page', String(query.page));
   if (query.limit) url.searchParams.set('limit', String(query.limit));
   if (query.featured !== undefined) url.searchParams.set('featured', String(query.featured));
+  if (query.dyeLot) url.searchParams.set('dyeLot', query.dyeLot);
+  if (query.minPriceVnd !== undefined) url.searchParams.set('minPriceVnd', String(query.minPriceVnd));
+  if (query.maxPriceVnd !== undefined) url.searchParams.set('maxPriceVnd', String(query.maxPriceVnd));
+  for (const attribute of query.attribute ?? []) url.searchParams.append('attribute', attribute);
 
   const response = await fetch(url.toString(), {
     cache: 'no-store',

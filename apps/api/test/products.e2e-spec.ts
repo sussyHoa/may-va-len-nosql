@@ -201,8 +201,15 @@ describe('ProductsController (e2e)', () => {
   });
 
   it('supports POST, PATCH, and DELETE /api/v1/products CRUD operations', async () => {
+    const login = await request(app.getHttpServer()).post('/api/v1/auth/login')
+      .send({ email: 'admin@mayvalen.vn', password: 'handmade_admin_2026' });
+    expect(login.status).toBe(201);
+    const authorization = `Bearer ${login.body.accessToken}`;
+    const denied = await request(app.getHttpServer()).post('/api/v1/products').send({});
+    expect(denied.status).toBe(401);
     const createRes = await request(app.getHttpServer())
       .post('/api/v1/products')
+      .set('Authorization', authorization)
       .send({
         code: 'HM-099',
         slug: 'tui-len-hoa-cuc',
@@ -229,13 +236,15 @@ describe('ProductsController (e2e)', () => {
 
     const patchRes = await request(app.getHttpServer())
       .patch(`/api/v1/products/${createdId}`)
+      .set('Authorization', authorization)
       .send({ priceVnd: 255000, stock: 9 });
 
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.priceVnd).toBe(255000);
     expect(patchRes.body.stock).toBe(9);
 
-    const deleteRes = await request(app.getHttpServer()).delete(`/api/v1/products/${createdId}`);
+    const deleteRes = await request(app.getHttpServer()).delete(`/api/v1/products/${createdId}`)
+      .set('Authorization', authorization);
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({ deleted: true, id: createdId });
 

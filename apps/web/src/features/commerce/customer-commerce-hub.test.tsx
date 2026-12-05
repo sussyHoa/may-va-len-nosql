@@ -29,6 +29,17 @@ describe('CustomerCommerceHub (Stages 6-9 UI)', () => {
       <CustomerCommerceHub
         onPlaceOrder={onPlaceOrder}
         onCancelOrder={onCancelOrder}
+        initialCart={{
+          ownerType: 'guest',
+          ownerId: 'guest-demo-session',
+          redisKey: 'cart:guest:guest-demo-session',
+          ttlSeconds: 259200,
+          items: [],
+          itemCount: 2,
+          subtotalVnd: 136000,
+          shippingFeeVnd: 30000,
+          totalVnd: 166000,
+        }}
         initialRecommendations={{
           targetSlug: 'len-milk-cotton-125g',
           sourceEngine: 'neo4j',
@@ -51,6 +62,9 @@ describe('CustomerCommerceHub (Stages 6-9 UI)', () => {
     expect(screen.getByText('cart:guest:guest-demo-session')).toBeInTheDocument();
     expect(screen.getByText('Len Milk Cotton Mint')).toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText('Người nhận'), { target: { value: 'Minh Anh' } });
+    fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: '0902345678' } });
+    fireEvent.change(screen.getByLabelText('Địa chỉ nhận hàng'), { target: { value: '12 Nguyễn Văn Bảo' } });
     const checkoutBtn = screen.getByRole('button', { name: /Đặt hàng COD • 166\.000đ/i });
     fireEvent.click(checkoutBtn);
 

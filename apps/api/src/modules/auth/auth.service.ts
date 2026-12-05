@@ -1,13 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
   LoginInputSchema,
   RegisterInputSchema,
+  SavedAddressInputSchema,
   type AuthSession,
   type UserProfile,
   type UserRole,
@@ -24,6 +28,7 @@ export interface JwtClaims {
 
 const ACCESS_TTL_SECONDS = 3600;
 const REFRESH_TTL_SECONDS = 7 * 24 * 3600;
+export const DEMO_ADMIN_PASSWORD = 'handmade_admin_2026';
 
 function base64UrlEncode(input: string): string {
   return Buffer.from(input, 'utf8').toString('base64url');
@@ -50,12 +55,18 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 @Injectable()
 export class AuthService {
-  private readonly secret = process.env.JWT_SECRET ?? 'handmade-nosql-dev-jwt-secret';
+  private readonly secret: string;
 
   constructor(
     @Inject(USERS_REPOSITORY)
     private readonly usersRepository: UsersRepositoryPort,
-  ) {}
+  ) {
+    const configuredSecret = process.env.JWT_SECRET;
+    if (process.env.NODE_ENV === 'production' && (configuredSecret?.length ?? 0) < 32) {
+      throw new Error('Production requires JWT_SECRET with at least 32 characters');
+    }
+    this.secret = configuredSecret ?? 'handmade-nosql-dev-jwt-secret';
+  }
 
   private signJwt(claims: Omit<JwtClaims, 'exp'>, ttlSeconds: number): string {
     const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -86,10 +97,20 @@ export class AuthService {
     }
 
     const decoded = JSON.parse(base64UrlDecode(payload)) as JwtClaims;
-    if (decoded.exp < Math.floor(Date.now() / 1000)) {
+    if (decoded.type !== 'access') {
+      throw new UnauthorizedException('Cần sử dụng access token');
+    }
+    if (decoded.exp <= Math.floor(Date.now() / 1000)) {
       throw new UnauthorizedException('Token đã hết hạn');
     }
     return decoded;
+  }
+
+  authenticate(authorization: string | undefined, ...roles: UserRole[]): JwtClaims {
+    if (!authorization?.startsWith('Bearer ')) throw new UnauthorizedException('Thiếu access token');
+    const claims = this.verifyAccessToken(authorization.slice(7).trim());
+    if (roles.length && !roles.includes(claims.role)) throw new ForbiddenException('Không đủ quyền truy cập');
+    return claims;
   }
 
   private buildSession(user: UserProfile): AuthSession {
@@ -139,7 +160,9 @@ export class AuthService {
     }
 
     const found = await this.usersRepository.findByEmail(parsed.data.email);
-    if (!found || !verifyPassword(parsed.data.password, found.passwordHash)) {
+    if (!found || found.status !== 'active' ||
+      (process.env.NODE_ENV === 'production' && found.role === 'admin' && parsed.data.password === DEMO_ADMIN_PASSWORD) ||
+      !verifyPassword(parsed.data.password, found.passwordHash)) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
@@ -150,5 +173,34 @@ export class AuthService {
   async listUsers(): Promise<{ items: UserProfile[] }> {
     const items = await this.usersRepository.findAll();
     return { items };
+  }
+
+  async getArtisanName(id: string): Promise<string> {
+    const user = /^[a-fA-F0-9]{24}$/.test(id) ? await this.usersRepository.findById(id) : null;
+    if (!user || user.role !== 'artisan' || user.status !== 'active') {
+      throw new BadRequestException('Thợ thủ công được chọn không hợp lệ');
+    }
+    return user.fullName;
+  }
+
+  async getAddresses(id: string) {
+    return { items: await this.usersRepository.listAddresses?.(id) ?? [] };
+  }
+
+  async addAddress(id: string, body: unknown) {
+    const parsed = SavedAddressInputSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message);
+    const address = { ...parsed.data, id: randomUUID() };
+    if (!await this.usersRepository.addAddress?.(id, address)) {
+      throw new ConflictException('Sổ địa chỉ đã đủ 8 địa chỉ');
+    }
+    return address;
+  }
+
+  async removeAddress(id: string, addressId: string) {
+    if (!await this.usersRepository.removeAddress?.(id, addressId)) {
+      throw new NotFoundException('Không tìm thấy địa chỉ');
+    }
+    return { deleted: true };
   }
 }

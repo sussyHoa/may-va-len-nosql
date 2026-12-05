@@ -10,9 +10,11 @@ const DEFAULT_API_BASE =
 
 export async function listAdminProducts(
   baseUrl: string = DEFAULT_API_BASE,
+  token?: string,
 ): Promise<PaginatedProducts> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}/products?limit=48`, {
     cache: 'no-store',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   if (!response.ok) {
     throw new Error(`Không thể tải danh sách sản phẩm quản trị (HTTP ${response.status})`);
@@ -23,10 +25,11 @@ export async function listAdminProducts(
 export async function createAdminProduct(
   input: CreateProductInput,
   baseUrl: string = DEFAULT_API_BASE,
+  token?: string,
 ): Promise<ProductDetail> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}/products`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(input),
   });
   if (!response.ok) {
@@ -40,12 +43,13 @@ export async function updateAdminProduct(
   id: string,
   input: UpdateProductInput,
   baseUrl: string = DEFAULT_API_BASE,
+  token?: string,
 ): Promise<ProductDetail> {
   const response = await fetch(
     `${baseUrl.replace(/\/$/, '')}/products/${encodeURIComponent(id)}`,
     {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(input),
     },
   );
@@ -59,11 +63,13 @@ export async function updateAdminProduct(
 export async function deleteAdminProduct(
   id: string,
   baseUrl: string = DEFAULT_API_BASE,
+  token?: string,
 ): Promise<{ deleted: true; id: string }> {
   const response = await fetch(
     `${baseUrl.replace(/\/$/, '')}/products/${encodeURIComponent(id)}`,
     {
       method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     },
   );
   if (!response.ok) {

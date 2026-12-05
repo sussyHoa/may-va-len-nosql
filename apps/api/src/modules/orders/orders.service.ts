@@ -6,8 +6,10 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   CreateOrderInputSchema,
+  CraftingProgressSchema,
   UpdateOrderStatusInputSchema,
   type CartItemSnapshot,
   type OrderAnalyticsResponse,
@@ -47,6 +49,9 @@ export class OrdersService {
     const input = parsed.data;
     const reservedItems: Array<{ slug: string; quantity: number; variantSku?: string }> = [];
     const snapshotItems: CartItemSnapshot[] = [];
+    const orderCode = `ML-${randomUUID().toUpperCase()}`;
+    let claimedVoucher = false;
+    let committedOrder: OrderDetail;
 
     try {
       for (const line of input.items) {
@@ -60,6 +65,12 @@ export class OrdersService {
         const matchedVariant = line.variantSku
           ? authoritative.variants?.find((v) => v.sku === line.variantSku)
           : authoritative.variants?.[0];
+        if (line.variantSku && !matchedVariant && (
+          authoritative.variants?.length ||
+          ![`${authoritative.code}-STD`, `${authoritative.code}-DEFAULT`].includes(line.variantSku)
+        )) {
+          throw new ConflictException(`Biến thể "${line.variantSku}" không còn khả dụng`);
+        }
 
         const reserved = await this.ordersRepository.reserveStockAtomically(
           line.productSlug,
@@ -97,50 +108,65 @@ export class OrdersService {
           ...(line.customOptions ? { customOptions: line.customOptions } : {}),
         });
       }
+      const subtotalVnd = snapshotItems.reduce((sum, item) => sum + item.lineTotalVnd, 0);
+      const shippingFeeVnd =
+        subtotalVnd >= FREE_SHIPPING_THRESHOLD_VND ? 0 : STANDARD_SHIPPING_FEE_VND;
+      if (input.voucherCode) {
+        claimedVoucher = Boolean(input.userId &&
+          await this.ordersRepository.claimVoucher?.(input.userId, input.voucherCode, orderCode));
+        if (!claimedVoucher) throw new ConflictException('Voucher không còn hiệu lực hoặc không thuộc tài khoản này');
+      }
+      const discountVnd = claimedVoucher ? Math.floor(subtotalVnd / 10) : 0;
+      const totalVnd = subtotalVnd - discountVnd + shippingFeeVnd;
+      const nowIso = new Date().toISOString();
+
+      committedOrder = await this.ordersRepository.createOrder({
+        orderCode,
+        userId: input.userId,
+        customerEmail: input.customerEmail,
+        status: 'PENDING',
+        paymentMethod: input.paymentMethod,
+        paymentStatus: 'PENDING',
+        shippingAddress: input.shippingAddress,
+        items: snapshotItems,
+        subtotalVnd,
+        discountVnd,
+        voucherCode: input.voucherCode,
+        shippingFeeVnd,
+        totalVnd,
+        inventoryRestored: false,
+        statusHistory: [
+          {
+            status: 'PENDING',
+            timestamp: nowIso,
+            actor: 'system',
+            note:
+              input.paymentMethod === 'VNPAY_QR'
+                ? 'Khách đặt đơn chờ thanh toán VNPAY QR'
+                : 'Khách đặt đơn COD chờ xác nhận',
+          },
+        ],
+        createdAt: nowIso,
+      });
     } catch (error) {
-      // Roll back already reserved items if a subsequent line fails
-      for (const item of reservedItems) {
-        await this.ordersRepository.restoreStockAtomically(
-          item.slug,
-          item.quantity,
-          item.variantSku,
-        );
+      const restorations = await Promise.allSettled(reservedItems.map((item) =>
+        this.ordersRepository.restoreStockAtomically(item.slug, item.quantity, item.variantSku),
+      ));
+      if (claimedVoucher && input.voucherCode) {
+        try {
+          await this.ordersRepository.releaseVoucher?.(input.voucherCode, orderCode);
+        } catch (releaseError) {
+          restorations.push({ status: 'rejected', reason: releaseError });
+        }
+      }
+      const failures = restorations.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason] : [],
+      );
+      if (failures.length) {
+        throw new AggregateError([error, ...failures], 'Không thể hoàn toàn bộ tồn kho sau lỗi đặt hàng');
       }
       throw error;
     }
-
-    const subtotalVnd = snapshotItems.reduce((sum, item) => sum + item.lineTotalVnd, 0);
-    const shippingFeeVnd =
-      subtotalVnd >= FREE_SHIPPING_THRESHOLD_VND ? 0 : STANDARD_SHIPPING_FEE_VND;
-    const totalVnd = subtotalVnd + shippingFeeVnd;
-    const orderCode = `ML-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
-    const nowIso = new Date().toISOString();
-
-    const committedOrder = await this.ordersRepository.createOrder({
-      orderCode,
-      userId: input.userId,
-      customerEmail: input.customerEmail,
-      status: 'PENDING',
-      paymentMethod: input.paymentMethod,
-      shippingAddress: input.shippingAddress,
-      items: snapshotItems,
-      subtotalVnd,
-      shippingFeeVnd,
-      totalVnd,
-      inventoryRestored: false,
-      statusHistory: [
-        {
-          status: 'PENDING',
-          timestamp: nowIso,
-          actor: 'system',
-          note:
-            input.paymentMethod === 'VNPAY_QR'
-              ? 'Khách đặt đơn chờ thanh toán VNPAY QR'
-              : 'Khách đặt đơn COD chờ xác nhận',
-        },
-      ],
-      createdAt: nowIso,
-    });
 
     // Best-effort secondary updates (Redis cart cleanup, Cassandra log, Neo4j PURCHASED edge)
     // Must NEVER invalidate a committed MongoDB order
@@ -160,6 +186,18 @@ export class OrdersService {
     return { items };
   }
 
+  async listArtisanOrders(id: string) {
+    return { items: await this.ordersRepository.findByArtisan?.(id) ?? [] };
+  }
+
+  async updateCraftingProgress(id: string, body: unknown, actor: string) {
+    const parsed = CraftingProgressSchema.safeParse(body);
+    if (!parsed.success || !this.ordersRepository.updateCraftingProgress) {
+      throw new BadRequestException('Thông tin tiến độ không hợp lệ');
+    }
+    return this.ordersRepository.updateCraftingProgress(id, parsed.data, actor);
+  }
+
   async getOrder(codeOrId: string): Promise<OrderDetail> {
     const found = await this.ordersRepository.findByCodeOrId(codeOrId);
     if (!found) {
@@ -175,6 +213,7 @@ export class OrdersService {
       status: order.status,
       paymentMethod: order.paymentMethod,
       craftingAssignedTo: order.craftingAssignedTo,
+      trackingNumber: order.trackingNumber,
       statusHistory: order.statusHistory ?? [],
       createdAt: order.createdAt,
     };
@@ -199,9 +238,10 @@ export class OrdersService {
     }
 
     const meta = {
-      actor: parsed.data.actor ?? authenticatedActor ?? 'admin',
+      actor: authenticatedActor ?? parsed.data.actor ?? 'admin',
       note: parsed.data.note,
       craftingAssignedTo: parsed.data.craftingAssignedTo,
+      trackingNumber: parsed.data.trackingNumber,
     };
 
     if (parsed.data.status === 'CANCELLED') {
@@ -219,14 +259,23 @@ export class OrdersService {
     return updated;
   }
 
-  async getAnalytics(): Promise<OrderAnalyticsResponse> {
+  async getAnalytics(year?: number, quarter?: number): Promise<OrderAnalyticsResponse> {
     if (this.ordersRepository.getAnalytics) {
-      return this.ordersRepository.getAnalytics();
+      return this.ordersRepository.getAnalytics(year, quarter);
     }
     return {
       monthlyRevenue: [],
       topYarns: [],
       customOrderRatio: [],
     };
+  }
+
+  async recordVnpayPayment(id: string, amount: number, transactionNo: string, successful: boolean) {
+    const order = await this.ordersRepository.findByCodeOrId(id);
+    if (!order || order.paymentMethod !== 'VNPAY_QR') return '01';
+    if (amount !== order.totalVnd * 100) return '04';
+    if (order.status !== 'PENDING' || order.paymentStatus !== 'PENDING') return '02';
+    if (!this.ordersRepository.recordVnpayPayment) return '99';
+    return (await this.ordersRepository.recordVnpayPayment(id, transactionNo, successful)) ? '00' : '02';
   }
 }

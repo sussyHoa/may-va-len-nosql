@@ -44,7 +44,7 @@ export class ProductsService {
     }
 
     const query = parsed.data;
-    const { items, total } = await this.repository.findMany(query);
+    const { items, total, facets } = await this.repository.findMany(query);
     const totalPages = total === 0 ? 0 : Math.ceil(total / query.limit);
 
     return {
@@ -53,17 +53,18 @@ export class ProductsService {
       page: query.page,
       limit: query.limit,
       totalPages,
+      ...(facets ? { facets } : {}),
     };
   }
 
-  async getProductBySlug(slug: string): Promise<ProductDetail> {
+  async getProductBySlug(slug: string, useCache = true): Promise<ProductDetail> {
     const trimmed = slug?.trim();
     if (!trimmed) {
       throw new BadRequestException({ message: 'Slug sản phẩm không hợp lệ' });
     }
 
     const cacheKey = `cache:product:${trimmed}`;
-    if (this.redisStore) {
+    if (useCache && this.redisStore) {
       const cached = await this.redisStore.getJson<ProductDetail>(cacheKey).catch(() => null);
       if (
         cached?.data &&
@@ -82,7 +83,7 @@ export class ProductsService {
       });
     }
 
-    if (this.redisStore) {
+    if (useCache && this.redisStore) {
       await this.redisStore
         .setJson(cacheKey, product, PRODUCT_DETAIL_CACHE_TTL_SECONDS)
         .catch(() => undefined);

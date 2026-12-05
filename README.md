@@ -10,6 +10,8 @@ Hệ thống thương mại điện tử chuyên về len sợi, dụng cụ đa
 
 ## 1. Tính năng nổi bật & Đột phá NoSQL
 
+[Kế hoạch hoàn thiện và ma trận nghiệm thu 8 ca sử dụng](docs/KE_HOACH_HOAN_THIEN_NHOM_26.md) ghi lại cách đối chiếu đặc tả, chạy demo, kiểm thử và bật VNPAY Sandbox.
+
 - **🎨 Xưởng Phối Len & Tính Cuộn Tự Động (`/studio`):** Chọn dự án thủ công (*Khăn choàng, Túi hoa cúc, Áo Cardigan, Thú bông Amigurumi*), phối bảng 1–4 màu len với bản xem trước trực quan, tự tính số cuộn đồng bộ mã lô nhuộm (*Dye Lot*) và bấm **thêm trọn bộ vào giỏ Redis bằng 1 click** (đồng thời ghi nhận nhật ký Cassandra & tăng điểm Leaderboard).
 - **⚡ Flash Sale Nguyên tử & Bảng Xếp Hạng Hot (`Redis DECR` + `Redis ZSET`):** Khung giờ săn deal đếm ngược theo TTL và trừ suất nguyên tử chống quá tải (`flashsale:slot:*`), kết hợp bảng xếp hạng Top sản phẩm hot thời gian thực (`leaderboard:hot_products`).
 - **🔬 Trung tâm Soi 4 CSDL NoSQL Trực Tiếp (`Admin /nosql-lab`):**
@@ -22,9 +24,9 @@ Hệ thống thương mại điện tử chuyên về len sợi, dụng cụ đa
   - **Len sợi (`yarn`):** Quản lý mã lô nhuộm (*Dye Lot*), thành phần sợi, trọng lượng và tồn kho nguyên tử theo từng biến thể (`$elemMatch` + `$inc`).
   - **Đồ thủ công (`handmade`):** Biểu mẫu **Cá nhân hóa (Custom Options)** giới hạn tối đa 25 ký tự (thêu tên, phối màu, lời chúc).
   - **Dụng cụ (`tool`) & Bộ tự đan móc (`diy_kit`):** Thông số kích cỡ kim, độ khó và thời gian hoàn thiện.
-- **Vòng đời đơn hàng 7 trạng thái & Phân quyền RBAC (`customer`, `artisan`, `admin`):**
-  - `pending` → `confirmed` → `crafting` → `ready_to_ship` → `shipping` → `delivered` (hoặc `cancelled`), lưu vết đầy đủ `statusHistory` và phân công thợ móc (`craftingAssignedTo`).
-  - Hỗ trợ thanh toán **COD** và **VNPAY QR**.
+- **Catalog và cây danh mục MongoDB.** Trang `/products` tìm kiếm toàn văn, lọc và phân trang trên API. Admin `/categories` thiết lập cây danh mục và mẫu thuộc tính.
+- **Vòng đời đơn và phân quyền `customer`, `artisan`, `admin`.** Đơn custom đi qua `PENDING → CONFIRMED → CRAFTING → PACKAGING → SHIPPING → COMPLETED`. Đơn có sẵn chuyển thẳng từ xác nhận sang đóng gói. Hệ thống lưu tên thợ, mốc thời gian, ảnh tiến độ và mã vận đơn. Đơn đủ điều kiện có thể chuyển sang `CANCELLED`.
+- **Thanh toán COD và VNPAY Sandbox.** COD hoạt động mặc định. Sandbox cần mã merchant, khóa ký và URL IPN theo hướng dẫn nghiệm thu.
 - **Đánh giá sản phẩm theo Subset Pattern:** Nhúng 3 đánh giá mới nhất (`recentReviews` với `$push` / `$sort` / `$slice: 3`) trực tiếp trong tài liệu sản phẩm và đồng bộ điểm trung bình.
 - **4 MongoDB Aggregation Pipelines phục vụ quản trị:** Doanh thu & đơn hàng, thống kê sản phẩm/kho theo danh mục, top sản phẩm bán chạy và đồng bộ điểm đánh giá (`$merge`).
 
@@ -71,9 +73,9 @@ nosql-develop/
 ```powershell
 git clone https://github.com/sussyHoa/may-va-len-nosql.git
 cd may-va-len-nosql
-Copy-Item .env.example .env   # Trên macOS/Linux/WSL dùng: cp .env.example .env
-npm ci
-npm run build
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm.cmd ci
+npm.cmd run build
 ```
 
 ### Bước 2: Khởi động 4 CSDL NoSQL

@@ -3,9 +3,12 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  NotFoundException,
   OnModuleDestroy,
 } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
 import { Client as CassandraClient } from 'cassandra-driver';
+import { Types, type Connection } from 'mongoose';
 import neo4j, { type Driver } from 'neo4j-driver';
 import { loadEnvironment } from '../../config/environment.js';
 import {
@@ -108,6 +111,8 @@ export class NosqlLabService implements OnModuleDestroy {
     private readonly redisStore: RedisKeyValueStorePort,
     @Inject(PRODUCTS_REPOSITORY)
     private readonly productsRepository: ProductsRepositoryPort,
+    @InjectConnection()
+    private readonly mongoConnection: Connection,
   ) {}
 
   private getNeo4jDriver(): Driver | null {
@@ -304,6 +309,233 @@ export class NosqlLabService implements OnModuleDestroy {
       await this.redisStore.del(entry.key);
     }
     return { deletedCount: cacheKeys.length };
+  }
+
+  async resetFlashSaleSlot(
+    slug: string,
+    slots?: number,
+    ttlHours = 6,
+  ): Promise<{ slug: string; redisKey: string; remainingSlots: number; ttlSeconds: number }> {
+    const cfg = FLASH_SALE_CONFIGS.find((item) => item.slug === slug);
+    if (!cfg) {
+      throw new BadRequestException('Sản phẩm không thuộc danh sách Flash Sale');
+    }
+    const targetSlots = Math.min(Math.max(1, Math.round(slots ?? cfg.totalSlots)), 200);
+    const ttlSeconds = Math.min(Math.max(1, Math.round(ttlHours)), 48) * 3600;
+    const redisKey = `flashsale:slot:${slug}`;
+    await this.redisStore.del(redisKey);
+    const state = (await this.redisStore.initCounterIfMissing?.(
+      redisKey,
+      targetSlots,
+      ttlSeconds,
+    )) ?? { value: targetSlots, ttlSeconds };
+    return {
+      slug,
+      redisKey,
+      remainingSlots: state.value,
+      ttlSeconds: state.ttlSeconds,
+    };
+  }
+
+  async getWishlist(actorId: string) {
+    const safeActor = actorId.trim() || 'guest-default';
+    const key = `wishlist:${safeActor}`;
+    const stored = await this.redisStore.getJson<string[]>(key);
+    const slugs = stored?.data ?? [];
+    const { items: allProducts } = await this.productsRepository.findMany({
+      sort: 'popular',
+      page: 1,
+      limit: 48,
+    });
+    const bySlug = new Map(allProducts.map((p) => [p.slug, p]));
+    const items = slugs.map((s) => bySlug.get(s)).filter((p): p is NonNullable<typeof p> => Boolean(p));
+    return { redisKey: key, slugs, items };
+  }
+
+  async toggleWishlist(actorId: string, productSlug: string) {
+    const safeActor = actorId.trim() || 'guest-default';
+    const slug = productSlug.trim();
+    if (!slug) throw new BadRequestException('productSlug là bắt buộc');
+    const key = `wishlist:${safeActor}`;
+    const stored = await this.redisStore.getJson<string[]>(key);
+    const current = new Set(stored?.data ?? []);
+    let wishlisted = false;
+    if (current.has(slug)) {
+      current.delete(slug);
+      wishlisted = false;
+    } else {
+      current.add(slug);
+      wishlisted = true;
+      await this.redisStore.zincrby?.(LEADERBOARD_KEY, 2, slug);
+    }
+    const slugs = Array.from(current);
+    await this.redisStore.setJson(key, slugs, 30 * 24 * 3600);
+    return { redisKey: key, wishlisted, slugs, count: slugs.length };
+  }
+
+  async trackOrderPublic(orderCode: string) {
+    const code = orderCode.trim();
+    if (!code) throw new BadRequestException('Vui lòng nhập mã đơn hàng');
+    const ordersCol = this.mongoConnection.collection('don_hang');
+    const doc = await ordersCol.findOne({
+      orderCode: { $regex: new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+    });
+    if (!doc) {
+      throw new NotFoundException(`Không tìm thấy đơn hàng với mã "${code}"`);
+    }
+    return {
+      orderCode: String(doc['orderCode']),
+      status: String(doc['status'] ?? 'PENDING'),
+      paymentMethod: String(doc['paymentMethod'] ?? 'COD'),
+      totalVnd: Number(doc['totalVnd'] ?? 0),
+      createdAt: doc['createdAt'] ? new Date(doc['createdAt'] as string | Date).toISOString() : new Date().toISOString(),
+      recipientCity: String((doc['shippingAddress'] as Record<string, unknown> | undefined)?.['city'] ?? 'Việt Nam'),
+      craftingAssignedTo: doc['craftingAssignedTo'] ?? null,
+      statusHistory: Array.isArray(doc['statusHistory']) ? doc['statusHistory'] : [],
+      items: Array.isArray(doc['items'])
+        ? (doc['items'] as Array<Record<string, unknown>>).map((it) => ({
+            productName: String(it['productName'] ?? it['name'] ?? 'Sản phẩm Mây & Len'),
+            quantity: Number(it['quantity'] ?? 1),
+            unitPriceVnd: Number(it['unitPriceVnd'] ?? 0),
+            variantLabel: String(it['variantLabel'] ?? ''),
+            customOptions: it['customOptions'] ?? null,
+          }))
+        : [],
+    };
+  }
+
+  async getAdminDashboard() {
+    const [{ items: allProducts }, ordersCol, usersCol] = await Promise.all([
+      this.productsRepository.findMany({ sort: 'popular', page: 1, limit: 48 }),
+      Promise.resolve(this.mongoConnection.collection('don_hang')),
+      Promise.resolve(this.mongoConnection.collection('nguoi_dung')),
+    ]);
+
+    const [orders, totalUsers] = await Promise.all([
+      ordersCol.find().sort({ createdAt: -1 }).limit(200).toArray(),
+      usersCol.countDocuments(),
+    ]);
+
+    let totalRevenueVnd = 0;
+    let pendingOrdersCount = 0;
+    const statusMap = new Map<string, number>();
+    const monthMap = new Map<string, { month: string; revenueVnd: number; orderCount: number }>();
+
+    for (const o of orders) {
+      const status = String(o['status'] ?? 'PENDING');
+      const total = Number(o['totalVnd'] ?? 0);
+      statusMap.set(status, (statusMap.get(status) ?? 0) + 1);
+      if (status === 'PENDING') pendingOrdersCount += 1;
+      if (status !== 'CANCELLED') {
+        totalRevenueVnd += total;
+      }
+      const created = o['createdAt'] ? new Date(o['createdAt'] as string | Date) : new Date();
+      const monthKey = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}`;
+      const mEntry = monthMap.get(monthKey) ?? { month: monthKey, revenueVnd: 0, orderCount: 0 };
+      if (status !== 'CANCELLED') mEntry.revenueVnd += total;
+      mEntry.orderCount += 1;
+      monthMap.set(monthKey, mEntry);
+    }
+
+    const monthlyRevenue = Array.from(monthMap.values())
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .slice(-6);
+
+    const statusDistribution = [
+      'PENDING',
+      'CONFIRMED',
+      'CRAFTING',
+      'PACKAGING',
+      'SHIPPING',
+      'COMPLETED',
+      'CANCELLED',
+    ].map((status) => ({
+      status,
+      count: statusMap.get(status) ?? 0,
+    }));
+
+    const lowDyeLotAlerts: LowDyeLotAlert[] = [];
+    for (const prod of allProducts) {
+      const detail = await this.productsRepository.findBySlug(prod.slug);
+      if (!detail) continue;
+      for (const variant of detail.variants) {
+        if (variant.stock <= 20) {
+          lowDyeLotAlerts.push({
+            productSlug: detail.slug,
+            productName: detail.name,
+            sku: variant.sku,
+            color: variant.color,
+            dyeLot: variant.dyeLot ?? 'Lô chuẩn',
+            stock: variant.stock,
+          });
+        }
+      }
+    }
+    lowDyeLotAlerts.sort((a, b) => a.stock - b.stock);
+
+    return {
+      kpis: {
+        totalRevenueVnd,
+        totalOrders: orders.length,
+        totalProducts: allProducts.length,
+        totalUsers,
+        pendingOrdersCount,
+        lowStockAlertsCount: lowDyeLotAlerts.length,
+      },
+      monthlyRevenue,
+      statusDistribution,
+      recentOrders: orders.slice(0, 6).map((o) => ({
+        orderCode: String(o['orderCode'] ?? ''),
+        customerName: String(
+          (o['shippingAddress'] as Record<string, unknown> | undefined)?.['recipientName'] ??
+            'Khách hàng',
+        ),
+        city: String(
+          (o['shippingAddress'] as Record<string, unknown> | undefined)?.['city'] ?? '',
+        ),
+        totalVnd: Number(o['totalVnd'] ?? 0),
+        status: String(o['status'] ?? 'PENDING'),
+        paymentMethod: String(o['paymentMethod'] ?? 'COD'),
+        createdAt: o['createdAt']
+          ? new Date(o['createdAt'] as string | Date).toISOString()
+          : new Date().toISOString(),
+      })),
+      lowDyeLotAlerts: lowDyeLotAlerts.slice(0, 6),
+    };
+  }
+
+  async listUsersSummary() {
+    const usersCol = this.mongoConnection.collection('nguoi_dung');
+    const docs = await usersCol
+      .find({}, { projection: { passwordHash: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .toArray();
+    return docs.map((u) => ({
+      id: String(u['_id']),
+      fullName: String(u['fullName'] ?? u['email'] ?? 'Khách hàng'),
+      email: String(u['email'] ?? ''),
+      role: String(u['role'] ?? 'customer'),
+      phone: u['phone'] ? String(u['phone']) : '',
+      createdAt: u['createdAt']
+        ? new Date(u['createdAt'] as string | Date).toISOString()
+        : new Date().toISOString(),
+    }));
+  }
+
+  async updateUserRole(userId: string, role: string) {
+    if (!['customer', 'artisan', 'admin'].includes(role)) {
+      throw new BadRequestException('Vai trò phải là customer, artisan hoặc admin');
+    }
+    const usersCol = this.mongoConnection.collection('nguoi_dung');
+    const filter = Types.ObjectId.isValid(userId)
+      ? { _id: new Types.ObjectId(userId) }
+      : { _id: userId as unknown as Types.ObjectId };
+    const res = await usersCol.updateOne(filter, { $set: { role } });
+    if (res.matchedCount === 0) {
+      throw new NotFoundException('Không tìm thấy tài khoản người dùng');
+    }
+    return { id: userId, role, updated: true };
   }
 
   async getOverview(): Promise<{

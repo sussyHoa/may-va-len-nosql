@@ -3,12 +3,15 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
+import { AuthService } from '../auth/auth.service.js';
 import { ProductsService } from './products.service.js';
 
 @Controller('products')
@@ -16,11 +19,13 @@ export class ProductsController {
   constructor(
     @Inject(ProductsService)
     private readonly productsService: ProductsService,
+    @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
   @Get()
-  async listProducts(@Query() query: Record<string, unknown>) {
-    return this.productsService.listProducts(query);
+  async listProducts(@Query() query: Record<string, unknown>, @Headers('authorization') authorization?: string) {
+    if (authorization) this.auth.authenticate(authorization, 'admin');
+    return this.productsService.listProducts(authorization ? query : { ...query, status: 'active' });
   }
 
   @Get('stats')
@@ -28,23 +33,41 @@ export class ProductsController {
     return this.productsService.getCatalogStats();
   }
 
+  @Get('search')
+  async searchProducts(@Query() query: Record<string, unknown>) {
+    return this.productsService.listProducts({
+      ...query,
+      attribute: typeof query.attribute === 'string' ? [query.attribute] : query.attribute,
+      status: 'active',
+      facets: 'true',
+    });
+  }
+
   @Get(':slug')
-  async getProductBySlug(@Param('slug') slug: string) {
-    return this.productsService.getProductBySlug(slug);
+  async getProductBySlug(@Param('slug') slug: string, @Headers('authorization') authorization?: string) {
+    if (authorization) this.auth.authenticate(authorization, 'admin');
+    const product = await this.productsService.getProductBySlug(slug, !authorization);
+    if (!authorization && product.status !== 'active') throw new NotFoundException('Không tìm thấy sản phẩm');
+    return product;
   }
 
   @Post()
-  async createProduct(@Body() body: unknown) {
+  async createProduct(@Body() body: unknown, @Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.productsService.createProduct(body);
   }
 
   @Patch(':id')
-  async updateProduct(@Param('id') id: string, @Body() body: unknown) {
+  async updateProduct(
+    @Param('id') id: string, @Body() body: unknown, @Headers('authorization') authorization?: string,
+  ) {
+    this.auth.authenticate(authorization, 'admin');
     return this.productsService.updateProduct(id, body);
   }
 
   @Delete(':id')
-  async deleteProduct(@Param('id') id: string) {
+  async deleteProduct(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.productsService.deleteProduct(id);
   }
 }

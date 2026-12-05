@@ -6,6 +6,13 @@
 //   < database-scripts/mongodb/stats-aggregation.js
 
 const targetDb = db.getSiblingDB('handmade');
+const paidOrders = {
+  status: { $ne: 'CANCELLED' },
+  $or: [
+    { paymentStatus: 'PAID' },
+    { paymentStatus: { $exists: false }, status: 'COMPLETED', paymentMethod: { $ne: 'VNPAY_QR' } },
+  ],
+};
 
 print('=== 1. Collection Document Counts ===');
 for (const col of ['danh_muc', 'san_pham', 'nguoi_dung', 'don_hang', 'danh_gia']) {
@@ -38,10 +45,10 @@ print('\n=== 3. Pipeline 1: Monthly Revenue, Orders & AOV ($dateToString + $grou
 printjson(
   targetDb.don_hang
     .aggregate([
-      { $match: { status: { $ne: 'CANCELLED' } } },
+      { $match: paidOrders },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m', date: { $ifNull: ['$createdAt', new Date()] } } },
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: 'Asia/Ho_Chi_Minh' } },
           totalRevenueVnd: { $sum: '$totalVnd' },
           totalItemsSold: { $sum: { $sum: '$items.quantity' } },
           totalOrders: { $sum: 1 },
@@ -67,7 +74,7 @@ print('\n=== 4. Pipeline 2: Top 5 Best-Selling Yarn SKUs ($unwind -> $group -> $
 printjson(
   targetDb.don_hang
     .aggregate([
-      { $match: { status: { $ne: 'CANCELLED' } } },
+      { $match: paidOrders },
       { $unwind: '$items' },
       {
         $match: {

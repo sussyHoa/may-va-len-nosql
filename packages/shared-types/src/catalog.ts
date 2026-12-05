@@ -17,11 +17,14 @@ export const CategoryAncestorSchema = z.object({
 export type CategoryAncestor = z.infer<typeof CategoryAncestorSchema>;
 
 export const CategoryAttributeTemplateSchema = z.object({
-  key: z.string().min(1),
-  label: z.string().min(1),
+  key: z.string().trim().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/).refine((key) => key !== 'dyeLot'),
+  label: z.string().trim().min(1).max(100),
   type: z.enum(['string', 'number', 'boolean', 'select']).default('string'),
   required: z.boolean().default(false),
-  options: z.array(z.string()).optional(),
+  options: z.array(z.string().trim().min(1).max(150)).max(30).optional(),
+}).refine((field) => field.type !== 'select' || Boolean(field.options?.length), {
+  path: ['options'],
+  message: 'Thuộc tính kiểu danh sách phải có ít nhất một lựa chọn',
 });
 export type CategoryAttributeTemplate = z.infer<typeof CategoryAttributeTemplateSchema>;
 
@@ -60,6 +63,21 @@ export const CategorySummarySchema = z.object({
 });
 export type CategorySummary = z.infer<typeof CategorySummarySchema>;
 
+export const CategoryTemplateSchema = z.array(CategoryAttributeTemplateSchema).max(12)
+  .refine((fields) => new Set(fields.map(({ key }) => key)).size === fields.length, {
+    message: 'Mã thuộc tính không được trùng',
+  });
+
+export const CreateCategoryInputSchema = z.object({
+  slug: z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().min(1).max(500),
+  accentToken: CategoryAccentTokenSchema.default('rose'),
+  parentId: z.string().regex(/^[a-fA-F0-9]{24}$/).nullable().default(null),
+  attributeTemplate: CategoryTemplateSchema.default([]),
+});
+export type CreateCategoryInput = z.infer<typeof CreateCategoryInputSchema>;
+
 export const ProductVariantSchema = z.object({
   sku: z.string().min(1),
   color: z.string().min(1),
@@ -72,6 +90,13 @@ export const ProductVariantSchema = z.object({
   stock: z.number().int().nonnegative(),
 });
 export type ProductVariant = z.infer<typeof ProductVariantSchema>;
+
+const KitResourceUrlSchema = z.string().trim().url().refine((url) => /^https?:\/\//i.test(url));
+export const KitResourcesSchema = z.object({
+  chartPdfUrl: KitResourceUrlSchema.optional(),
+  videoUrl: KitResourceUrlSchema.optional(),
+});
+export type KitResources = z.infer<typeof KitResourcesSchema>;
 
 export const CareInstructionSchema = z.object({
   step: z.string().min(1),
@@ -116,8 +141,11 @@ export const ProductDetailSchema = ProductSummarySchema.extend({
   benefits: z.array(z.string()).default([]),
   specifications: z.array(ProductSpecificationSchema).default([]),
   attributes: z.record(z.unknown()).optional(),
+  kitResources: KitResourcesSchema.optional(),
   variants: z.array(ProductVariantSchema).default([]),
   recentReviews: z.array(RecentReviewSubsetSchema).max(3).optional(),
+  ratingBreakdown: z.record(z.number().int().nonnegative()).optional(),
+  updatedAt: z.string().datetime().optional(),
   relatedProducts: z.array(ProductSummarySchema).default([]),
 });
 export type ProductDetail = z.infer<typeof ProductDetailSchema>;
@@ -126,6 +154,9 @@ export const ProductListQuerySchema = z.object({
   category: z.string().trim().min(1).optional(),
   productType: ProductTypeSchema.optional(),
   dyeLot: z.string().trim().min(1).optional(),
+  attribute: z.array(z.string().max(240).regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}:.+$/s))
+    .max(12).optional(),
+  facets: z.literal('true').optional(),
   minPriceVnd: z.coerce.number().int().nonnegative().optional(),
   maxPriceVnd: z.coerce.number().int().nonnegative().optional(),
   search: z.string().trim().min(1).optional(),
@@ -137,7 +168,19 @@ export const ProductListQuerySchema = z.object({
     .transform((value) => (typeof value === 'boolean' ? value : value === 'true'))
     .optional(),
   status: ProductStatusSchema.optional(),
+}).refine(({ minPriceVnd, maxPriceVnd }) => (
+  minPriceVnd === undefined || maxPriceVnd === undefined || minPriceVnd <= maxPriceVnd
+), { path: ['maxPriceVnd'], message: 'Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu' });
+
+export const CatalogFacetSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  options: z.array(z.object({
+    value: z.string(),
+    count: z.number().int().nonnegative(),
+  })),
 });
+export type CatalogFacet = z.infer<typeof CatalogFacetSchema>;
 export type ProductListQuery = z.infer<typeof ProductListQuerySchema>;
 
 export const PaginatedProductsSchema = z.object({
@@ -146,6 +189,7 @@ export const PaginatedProductsSchema = z.object({
   page: z.number().int().min(1),
   limit: z.number().int().min(1),
   totalPages: z.number().int().nonnegative(),
+  facets: z.array(CatalogFacetSchema).optional(),
 });
 export type PaginatedProducts = z.infer<typeof PaginatedProductsSchema>;
 
@@ -178,12 +222,18 @@ export const CreateProductInputSchema = z.object({
   benefits: z.array(z.string()).default([]),
   specifications: z.array(ProductSpecificationSchema).default([]),
   attributes: z.record(z.unknown()).optional(),
-  variants: z.array(ProductVariantSchema).default([]),
+  kitResources: KitResourcesSchema.optional(),
+  variants: z.array(ProductVariantSchema).default([]).refine(
+    (variants) => new Set(variants.map(({ sku }) => sku)).size === variants.length,
+    { message: 'Mã SKU của các biến thể phải khác nhau' },
+  ),
 });
 export type CreateProductInput = z.infer<typeof CreateProductInputSchema>;
 
-export const UpdateProductInputSchema = CreateProductInputSchema.partial().refine(
-  (data) => Object.keys(data).length > 0,
+export const UpdateProductInputSchema = CreateProductInputSchema.partial().extend({
+  expectedUpdatedAt: z.string().datetime().optional(),
+}).refine(
+  ({ expectedUpdatedAt: _expected, ...fields }) => Object.keys(fields).length > 0,
   { message: 'Cần ít nhất một trường để cập nhật' },
 );
 export type UpdateProductInput = z.infer<typeof UpdateProductInputSchema>;
