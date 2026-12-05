@@ -257,11 +257,11 @@ export default function AccountPage() {
                 </label>
 
                 <label style={{ display: 'grid', gap: '6px', fontSize: '.9rem', fontWeight: 600 }}>
-                  Mật khẩu (tối thiểu 6 ký tự)
+                  Mật khẩu (tối thiểu 8 ký tự)
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••"
