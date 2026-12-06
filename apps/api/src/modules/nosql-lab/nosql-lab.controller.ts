@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Inject, Param, Patch, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service.js';
 import { NosqlLabService } from './nosql-lab.service.js';
 
@@ -10,12 +10,14 @@ export class NosqlLabController {
   ) {}
 
   @Get('overview')
-  async getOverview() {
+  async getOverview(@Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.nosqlLabService.getOverview();
   }
 
   @Get('dashboard')
-  async getDashboard() {
+  async getDashboard(@Headers('authorization') authorization?: string) {
+    this.auth.authenticate(authorization, 'admin');
     return this.nosqlLabService.getAdminDashboard();
   }
 
@@ -59,22 +61,24 @@ export class NosqlLabController {
     );
   }
 
+  private wishlistOwner(actorId: string | undefined, authorization?: string) {
+    if (authorization) return this.auth.authenticate(authorization, 'customer').sub;
+    if (actorId && /^guest-[a-f0-9-]{36}$/i.test(actorId)) return actorId;
+    if (!actorId || actorId === 'guest-default') return 'guest-default';
+    throw new UnauthorizedException('Vui lòng đăng nhập để xem danh sách yêu thích.');
+  }
+
   @Get('wishlist')
-  async getWishlist(@Query('actorId') actorId?: string) {
-    return this.nosqlLabService.getWishlist(actorId ?? 'guest-default');
+  async getWishlist(@Query('actorId') actorId?: string, @Headers('authorization') authorization?: string) {
+    return this.nosqlLabService.getWishlist(this.wishlistOwner(actorId, authorization));
   }
 
   @Post('wishlist/toggle')
-  async toggleWishlist(@Body() body: { actorId?: string; productSlug?: string }) {
+  async toggleWishlist(@Body() body: { actorId?: string; productSlug?: string }, @Headers('authorization') authorization?: string) {
     return this.nosqlLabService.toggleWishlist(
-      body.actorId ?? 'guest-default',
+      this.wishlistOwner(body.actorId, authorization),
       body.productSlug ?? '',
     );
-  }
-
-  @Get('orders/track/:orderCode')
-  async trackOrder(@Param('orderCode') orderCode: string) {
-    return this.nosqlLabService.trackOrderPublic(orderCode);
   }
 
   @Get('users')

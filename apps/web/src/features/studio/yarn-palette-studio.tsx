@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { formatVnd, type ProductSummary } from '@handmade/shared-types';
-import { getGuestSessionId, getMemberSession } from '@/features/commerce/storefront-session';
+import { getGuestSessionId, getMemberSession, STOREFRONT_API } from '@/features/commerce/storefront-session';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -73,11 +73,10 @@ const PALETTE_SWATCHES: PaletteSwatch[] = [
   { id: 'cocoa', name: 'Nâu cacao ấm', hex: '#A47551', dyeLot: 'LOT-2026-07B', productSlug: 'len-milk-cotton-125g' },
 ];
 
-function getStudioActor() {
-  const member = typeof window !== 'undefined' ? getMemberSession() : null;
+async function getStudioActor() {
+  const member = typeof window !== 'undefined' ? await getMemberSession() : null;
   const guestId = typeof window !== 'undefined' ? getGuestSessionId() : 'guest-studio-demo';
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (member) headers.Authorization = `Bearer ${member.accessToken}`;
   return {
     actorId: member?.user.id ?? guestId,
     ownerPath: member ? `user/${encodeURIComponent(member.user.id)}` : `guest/${encodeURIComponent(guestId)}`,
@@ -159,7 +158,7 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
   async function handleAddComboToRedisCart() {
     setSubmitting(true);
     setFeedback(null);
-    const actor = getStudioActor();
+    const actor = await getStudioActor();
 
     try {
       const qtyBySlug = new Map<string, number>();
@@ -171,7 +170,7 @@ export function YarnPaletteStudio({ products }: YarnPaletteStudioProps) {
       }
 
       for (const [slug, quantity] of qtyBySlug.entries()) {
-        await fetch(`${API_BASE}/carts/${actor.ownerPath}/items`, {
+        await fetch(`${STOREFRONT_API}/carts/${actor.ownerPath}/items`, {
           method: 'POST',
           headers: actor.headers,
           body: JSON.stringify({ productSlug: slug, quantity }),

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatVnd } from '@handmade/shared-types';
-import { getGuestSessionId, getMemberSession } from '@/features/commerce/storefront-session';
+import { getGuestSessionId, getMemberSession, STOREFRONT_API } from '@/features/commerce/storefront-session';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -39,11 +39,10 @@ function formatCountdown(totalSeconds: number): string {
   return `${h}:${m}:${s}`;
 }
 
-function getActorInfo() {
-  const member = typeof window !== 'undefined' ? getMemberSession() : null;
+async function getActorInfo() {
+  const member = typeof window !== 'undefined' ? await getMemberSession() : null;
   const guestId = typeof window !== 'undefined' ? getGuestSessionId() : 'guest-flash-demo';
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (member) headers.Authorization = `Bearer ${member.accessToken}`;
   return {
     actorId: member?.user.id ?? guestId,
     ownerPath: member ? `user/${encodeURIComponent(member.user.id)}` : `guest/${encodeURIComponent(guestId)}`,
@@ -94,7 +93,7 @@ export function FlashSaleLeaderboard() {
   async function handleClaimDeal(deal: FlashSaleItem) {
     setClaimingSlug(deal.slug);
     setNotice(null);
-    const actor = getActorInfo();
+    const actor = await getActorInfo();
     try {
       const claimRes = await fetch(`${API_BASE}/nosql-lab/flash-sale/claim`, {
         method: 'POST',
@@ -110,7 +109,7 @@ export function FlashSaleLeaderboard() {
         return;
       }
 
-      await fetch(`${API_BASE}/carts/${actor.ownerPath}/items`, {
+      await fetch(`${STOREFRONT_API}/carts/${actor.ownerPath}/items`, {
         method: 'POST',
         headers: actor.headers,
         body: JSON.stringify({ productSlug: deal.slug, quantity: 1 }),

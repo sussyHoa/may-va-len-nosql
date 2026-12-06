@@ -92,6 +92,8 @@ describe('AuthService', () => {
         email: 'thuha@email.com',
         password: 'wrong-password',
       }),
-    ).rejects.toThrow(UnauthorizedException);
+    ).rejects.toThrow(new UnauthorizedException('Email hoặc mật khẩu không chính xác'));
+    await expect(service.login({ email: 'unknown@example.invalid', password: 'wrong-password' }))
+      .rejects.toThrow(new UnauthorizedException('Email hoặc mật khẩu không chính xác'));
   });
 });

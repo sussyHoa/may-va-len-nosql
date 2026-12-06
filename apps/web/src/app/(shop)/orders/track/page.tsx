@@ -2,10 +2,8 @@
 
 import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { STOREFRONT_API } from '@/features/commerce/storefront-session';
 import { formatVnd } from '@handmade/shared-types';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
 
 const LIFECYCLE_STEPS = [
   { key: 'PENDING', label: 'Chờ xác nhận' },
@@ -22,7 +20,7 @@ interface TrackedOrder {
   paymentMethod: string;
   totalVnd: number;
   createdAt: string;
-  recipientCity: string;
+  shippingAddress: { city: string };
   craftingAssignedTo?: { artisanName?: string } | null;
   statusHistory: Array<{ status: string; note?: string; timestamp?: string }>;
   items: Array<{
@@ -49,10 +47,14 @@ function OrderTrackContent() {
     setOrder(null);
     try {
       const res = await fetch(
-        `${API_BASE}/nosql-lab/orders/track/${encodeURIComponent(trimmed)}`,
+        `${STOREFRONT_API}/orders/${encodeURIComponent(trimmed)}`,
         { cache: 'no-store' },
       );
       const json = (await res.json()) as TrackedOrder & { message?: string };
+      if (res.status === 401) {
+        window.location.assign(`/account?next=${encodeURIComponent(`/orders/track?code=${encodeURIComponent(trimmed)}`)}`);
+        return;
+      }
       if (!res.ok) {
         setError(json.message ?? 'Không tìm thấy đơn hàng với mã này.');
         return;
@@ -130,7 +132,7 @@ function OrderTrackContent() {
                 <span className="eyebrow">Đơn hàng {order.orderCode}</span>
                 <h2 style={{ margin: 0 }}>{order.status === 'CANCELLED' ? 'Đã hủy' : LIFECYCLE_STEPS[activeIdx]?.label ?? order.status}</h2>
                 <span className="muted" style={{ fontSize: '.86rem' }}>
-                  Đặt lúc {new Date(order.createdAt).toLocaleString('vi-VN')} • Giao tới {order.recipientCity} • {order.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản ngân hàng' : order.paymentMethod}
+                  Đặt lúc {new Date(order.createdAt).toLocaleString('vi-VN')} • Giao tới {order.shippingAddress.city} • {order.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản ngân hàng' : order.paymentMethod}
                 </span>
               </div>
               <div style={{ textAlign: 'right' }}>

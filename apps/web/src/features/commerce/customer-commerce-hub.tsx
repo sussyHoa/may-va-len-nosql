@@ -5,7 +5,6 @@ import {
   formatVnd,
   MAX_REVIEW_PHOTO_BYTES,
   type ActivityEvent,
-  type AuthSession,
   type CartSnapshot,
   type CartItemSnapshot,
   type OrderDetail,
@@ -14,7 +13,7 @@ import {
   type SavedAddress,
 } from '@handmade/shared-types';
 import { BankTransferInstructions } from './bank-transfer-instructions';
-import { getGuestSessionId, getMemberSession } from './storefront-session';
+import { getGuestSessionId, getMemberSession, STOREFRONT_API, type MemberSession } from './storefront-session';
 
 const DEFAULT_API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -36,7 +35,7 @@ function readReviewPhoto(file: File): Promise<string> {
 }
 
 export interface CustomerCommerceHubProps {
-  initialSession?: AuthSession | null;
+  initialSession?: MemberSession | null;
   initialCart?: CartSnapshot | null;
   initialOrders?: OrderDetail[];
   initialActivity?: ActivityEvent[];
@@ -60,7 +59,8 @@ export function CustomerCommerceHub({
   onPlaceOrder,
   onCancelOrder,
 }: CustomerCommerceHubProps) {
-  const [session, setSession] = useState<AuthSession | null>(initialSession);
+  const [session, setSession] = useState<MemberSession | null>(initialSession);
+  const [memberReady, setMemberReady] = useState(false);
   const [guestSessionId, setGuestSessionId] = useState('');
   const [cart, setCart] = useState<CartSnapshot>(
     initialCart ?? emptyCart('guest', ''),
@@ -77,27 +77,31 @@ export function CustomerCommerceHub({
   useEffect(() => {
     if (onPlaceOrder || onCancelOrder) return;
     setGuestSessionId(getGuestSessionId());
-    const member = getMemberSession();
-    setSession(member);
-    if (member) {
-      setRecipientName(member.user.fullName);
-      setPhone(member.user.phone ?? '');
-    }
+    let active = true;
+    void getMemberSession().then((member) => {
+      if (!active) return;
+      setSession(member);
+      if (member) {
+        setRecipientName(member.user.fullName);
+        setPhone(member.user.phone ?? '');
+      }
+      setMemberReady(true);
+    });
+    return () => { active = false; };
   }, [onPlaceOrder, onCancelOrder]);
 
   useEffect(() => {
-    if (!guestSessionId || onPlaceOrder || onCancelOrder) return;
+    if (!memberReady || !guestSessionId || onPlaceOrder || onCancelOrder) return;
     let active = true;
     const owner = session ? `user/${encodeURIComponent(session.user.id)}` : `guest/${guestSessionId}`;
-    const headers = session ? { Authorization: `Bearer ${session.accessToken}` } : undefined;
 
     setCartLoading(true);
     setCartFailed(false);
 
     async function loadCart() {
       try {
-        const res = await fetch(`${DEFAULT_API_BASE}/carts/${owner}`, {
-          cache: 'no-store', headers, signal: AbortSignal.timeout(8000),
+        const res = await fetch(`${STOREFRONT_API}/carts/${owner}`, {
+          cache: 'no-store', signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) throw new Error('Cart request failed');
         const liveCart = (await res.json()) as CartSnapshot;
@@ -112,7 +116,7 @@ export function CustomerCommerceHub({
     async function hydrateLiveNoSqlState() {
       try {
         const [ordersResult, recResult, actResult] = await Promise.allSettled([
-          session ? fetch(`${DEFAULT_API_BASE}/orders`, { cache: 'no-store', headers }) : null,
+          session ? fetch(`${STOREFRONT_API}/orders`, { cache: 'no-store' }) : null,
           fetch(`${DEFAULT_API_BASE}/recommendations/len-milk-cotton-125g?limit=4`, {
             cache: 'no-store',
           }),
@@ -145,7 +149,7 @@ export function CustomerCommerceHub({
     return () => {
       active = false;
     };
-  }, [guestSessionId, session, onPlaceOrder, onCancelOrder, cartAttempt]);
+  }, [memberReady, guestSessionId, session, onPlaceOrder, onCancelOrder, cartAttempt]);
 
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
@@ -172,11 +176,10 @@ export function CustomerCommerceHub({
     setChangingCart(true);
     try {
       const owner = session ? `user/${encodeURIComponent(session.user.id)}` : `guest/${guestSessionId}`;
-      const response = await fetch(`${DEFAULT_API_BASE}/carts/${owner}/items`, {
+      const response = await fetch(`${STOREFRONT_API}/carts/${owner}/items`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
         },
         body: JSON.stringify({
           productSlug: item.productSlug, variantSku: item.variantSku, quantity, customOptions: item.customOptions,
@@ -195,15 +198,13 @@ export function CustomerCommerceHub({
   useEffect(() => {
     if (!session) return;
     const controller = new AbortController();
-    void fetch(`${DEFAULT_API_BASE}/auth/addresses`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
+    void fetch(`${STOREFRONT_API}/auth/addresses`, {
       signal: controller.signal,
     })
       .then((response) => response.ok ? response.json() : null)
       .then((data: { items: SavedAddress[] } | null) => { if (data) setAddresses(data.items); })
       .catch(() => undefined);
-    void fetch(`${DEFAULT_API_BASE}/reviews/vouchers`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
+    void fetch(`${STOREFRONT_API}/reviews/vouchers`, {
       signal: controller.signal,
     })
       .then((response) => response.ok ? response.json() : null)
@@ -226,9 +227,9 @@ export function CustomerCommerceHub({
   async function saveAddress() {
     if (!session) return;
     try {
-      const response = await fetch(`${DEFAULT_API_BASE}/auth/addresses`, {
+      const response = await fetch(`${STOREFRONT_API}/auth/addresses`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ label: addressLabel, recipientName, phone, street, district, city }),
       });
       const data = await response.json();
@@ -245,9 +246,8 @@ export function CustomerCommerceHub({
   async function removeSelectedAddress() {
     if (!session || !selectedAddressId) return;
     try {
-      const response = await fetch(`${DEFAULT_API_BASE}/auth/addresses/${encodeURIComponent(selectedAddressId)}`, {
+      const response = await fetch(`${STOREFRONT_API}/auth/addresses/${encodeURIComponent(selectedAddressId)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${session.accessToken}` },
       });
       if (!response.ok) throw new Error('Không xóa được địa chỉ.');
       setAddresses((current) => current.filter(({ id }) => id !== selectedAddressId));
@@ -261,7 +261,7 @@ export function CustomerCommerceHub({
   useEffect(() => {
     if (onPlaceOrder) return;
     const controller = new AbortController();
-    void fetch(`${DEFAULT_API_BASE}/orders/payment-methods`, { signal: controller.signal })
+    void fetch(`${STOREFRONT_API}/orders/payment-methods`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         setVnpayAvailable(data?.vnpaySandbox === true);
@@ -284,9 +284,9 @@ export function CustomerCommerceHub({
     setSavingReview(true);
     try {
       const productSlug = form.get('productSlug');
-      const response = await fetch(`${DEFAULT_API_BASE}/reviews`, {
+      const response = await fetch(`${STOREFRONT_API}/reviews`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           orderCode: order.orderCode, productSlug, authorName: session.user.fullName,
           rating: Number(form.get('rating')), title: form.get('title'), comment: form.get('comment'),
@@ -335,9 +335,9 @@ export function CustomerCommerceHub({
     try {
       if (!session) throw new Error('Vui lòng đăng nhập trước khi đặt hàng.');
       if (!cart.items.length) throw new Error('Giỏ hàng đang trống.');
-      const res = await fetch(`${DEFAULT_API_BASE}/orders`, {
+      const res = await fetch(`${STOREFRONT_API}/orders`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: session?.user.id,
           guestSessionId,
@@ -384,9 +384,8 @@ export function CustomerCommerceHub({
         await onCancelOrder(orderCode);
       } else {
         if (!session) throw new Error('Vui lòng đăng nhập để hủy đơn.');
-        const response = await fetch(`${DEFAULT_API_BASE}/orders/${encodeURIComponent(orderCode)}/cancel`, {
+        const response = await fetch(`${STOREFRONT_API}/orders/${encodeURIComponent(orderCode)}/cancel`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${session.accessToken}` },
         });
         if (!response.ok) throw new Error('Không thể hủy đơn hàng.');
         const cancelled = (await response.json()) as OrderDetail;

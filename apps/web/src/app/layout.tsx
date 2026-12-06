@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Be_Vietnam_Pro, Plus_Jakarta_Sans } from 'next/font/google';
 import React from 'react';
+import { AccountNavigation } from '@/features/layout/account-navigation';
 import { HeaderSearch } from '@/features/layout/header-search';
 import { SupportChat } from '@/features/layout/support-chat';
 import './globals.css';
@@ -72,13 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
             <div className="nav-actions">
 
-              <a className="btn btn-outline btn-sm" href="/account" aria-label="Tài khoản và Yêu thích">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4 20c1.6-3.8 5-6 8-6s6.4 2.2 8 6" />
-                </svg>
-                Tài khoản
-              </a>
+              <AccountNavigation />
               <a className="btn btn-primary btn-sm" href="/cart">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="9" cy="20" r="1.5" />

@@ -11,6 +11,8 @@ export interface StoredUserRecord extends UserProfile {
 }
 
 export interface UsersRepositoryPort {
+  savePasswordReset?(id: string, tokenHash: string, expiresAt: Date): Promise<void>;
+  consumePasswordReset?(tokenHash: string, passwordHash: string): Promise<boolean>;
   findByGoogleSubject?(subject: string): Promise<StoredUserRecord | null>;
   findByEmail(email: string): Promise<StoredUserRecord | null>;
   findById(id: string): Promise<StoredUserRecord | null>;
@@ -51,6 +53,20 @@ export class MongooseUsersRepository implements UsersRepositoryPort {
   async findByEmail(email: string): Promise<StoredUserRecord | null> {
     const doc = await this.userModel.findOne({ email: email.toLowerCase().trim() }).lean().exec();
     return doc ? toStoredRecord(doc as User & { _id: unknown }) : null;
+  }
+
+  async savePasswordReset(id: string, tokenHash: string, expiresAt: Date) {
+    await this.userModel.updateOne({ _id: id, role: 'customer', status: 'active' },
+      { $set: { resetTokenHash: tokenHash, resetExpiresAt: expiresAt } }).exec();
+  }
+
+  async consumePasswordReset(tokenHash: string, passwordHash: string) {
+    const changed = await this.userModel.updateOne({
+      resetTokenHash: tokenHash, resetExpiresAt: { $gt: new Date() }, role: 'customer', status: 'active',
+    }, {
+      $set: { passwordHash }, $unset: { resetTokenHash: '', resetExpiresAt: '' },
+    }).exec();
+    return changed.modifiedCount === 1;
   }
 
   async findByGoogleSubject(subject: string): Promise<StoredUserRecord | null> {

@@ -1,27 +1,30 @@
-import type { AuthSession } from '@handmade/shared-types';
+import type { UserProfile } from '@handmade/shared-types';
+
+export const STOREFRONT_API = '/api/storefront';
+export interface MemberSession { user: UserProfile }
 
 const memberKey = 'may-len.member-session';
 let temporaryGuestId: string | undefined;
 
-export function getMemberSession(): AuthSession | null {
+export async function getMemberSession(): Promise<MemberSession | null> {
   try {
-    const saved = window.sessionStorage.getItem(memberKey);
-    if (!saved) return null;
-    const { session, expiresAt } = JSON.parse(saved) as { session: AuthSession; expiresAt: number };
-    return expiresAt > Date.now() ? session : null;
+    window.sessionStorage.removeItem(memberKey);
+  } catch {
+    // The session cookie is independent of browser storage.
+  }
+  try {
+    const response = await fetch(`${STOREFRONT_API}/auth/profile`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    return { user: await response.json() as UserProfile };
   } catch {
     return null;
   }
 }
 
-export function saveMemberSession(session: AuthSession) {
-  window.sessionStorage.setItem(memberKey, JSON.stringify({
-    session, expiresAt: Date.now() + session.expiresInSeconds * 1000,
-  }));
-}
-
-export function clearMemberSession() {
-  window.sessionStorage.removeItem(memberKey);
+export async function clearMemberSession() {
+  const response = await fetch(`${STOREFRONT_API}/auth/logout`, { method: 'POST' });
+  if (!response.ok) throw new Error('Chưa thể đăng xuất. Kiểm tra kết nối rồi thử lại.');
+  window.dispatchEvent(new Event('maylen-session-changed'));
 }
 
 export function getGuestSessionId(): string {
