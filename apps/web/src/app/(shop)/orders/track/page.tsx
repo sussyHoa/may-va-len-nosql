@@ -11,7 +11,7 @@ const LIFECYCLE_STEPS = [
   { key: 'PENDING', label: 'Chờ xác nhận' },
   { key: 'CONFIRMED', label: 'Đã xác nhận' },
   { key: 'CRAFTING', label: 'Thợ đang móc' },
-  { key: 'PACKAGING', label: 'Kiểm định QC' },
+  { key: 'PACKAGING', label: 'Đang đóng gói' },
   { key: 'SHIPPING', label: 'Đang giao hàng' },
   { key: 'COMPLETED', label: 'Hoàn thành' },
 ];
@@ -128,9 +128,9 @@ function OrderTrackContent() {
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <span className="eyebrow">Đơn hàng {order.orderCode}</span>
-                <h2 style={{ margin: 0 }}>Trạng thái: {order.status}</h2>
+                <h2 style={{ margin: 0 }}>{order.status === 'CANCELLED' ? 'Đã hủy' : LIFECYCLE_STEPS[activeIdx]?.label ?? order.status}</h2>
                 <span className="muted" style={{ fontSize: '.86rem' }}>
-                  Đặt lúc {new Date(order.createdAt).toLocaleString('vi-VN')} • Giao tới {order.recipientCity} • {order.paymentMethod}
+                  Đặt lúc {new Date(order.createdAt).toLocaleString('vi-VN')} • Giao tới {order.recipientCity} • {order.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản ngân hàng' : order.paymentMethod}
                 </span>
               </div>
               <div style={{ textAlign: 'right' }}>

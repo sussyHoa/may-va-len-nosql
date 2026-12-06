@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
   UnauthorizedException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
@@ -16,6 +17,7 @@ import {
   type UserProfile,
   type UserRole,
 } from '@handmade/shared-types';
+import { OAuth2Client } from 'google-auth-library';
 import { USERS_REPOSITORY, type UsersRepositoryPort } from './users.repository.js';
 
 export interface JwtClaims {
@@ -55,6 +57,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 @Injectable()
 export class AuthService {
+  private readonly google = new OAuth2Client();
   private readonly secret: string;
 
   constructor(
@@ -167,6 +170,44 @@ export class AuthService {
     }
 
     const { passwordHash: _p, ...profile } = found;
+    return this.buildSession(profile);
+  }
+
+  async loginWithGoogle(credential: unknown): Promise<AuthSession> {
+    const audience = process.env.GOOGLE_CLIENT_ID?.trim();
+    if (!audience) throw new ServiceUnavailableException('Đăng nhập Google hiện chưa khả dụng');
+    if (typeof credential !== 'string' || credential.length > 8192) {
+      throw new BadRequestException('Thông tin đăng nhập Google không hợp lệ');
+    }
+
+    const ticket = await this.google.verifyIdToken({ idToken: credential, audience }).catch(() => {
+      throw new UnauthorizedException('Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn');
+    });
+    const identity = ticket.getPayload();
+    if (!identity?.sub || !identity.email || !identity.email_verified) {
+      throw new UnauthorizedException('Google chưa xác minh email của tài khoản này');
+    }
+
+    let user = await this.usersRepository.findByGoogleSubject?.(identity.sub);
+    if (!user) {
+      try {
+        user = await this.usersRepository.create({
+          email: identity.email,
+          fullName: identity.name?.trim().slice(0, 100) || 'Khách hàng Mây & Len',
+          passwordHash: hashPassword(randomBytes(32).toString('hex')),
+          googleSubject: identity.sub,
+          role: 'customer',
+        });
+      } catch (error) {
+        if (!(error instanceof ConflictException)) throw error;
+        user = await this.usersRepository.findByGoogleSubject?.(identity.sub);
+        if (!user) throw new ConflictException('Email đã có tài khoản. Bạn hãy đăng nhập bằng mật khẩu.');
+      }
+    }
+    if (user.status !== 'active' || user.role !== 'customer') {
+      throw new ForbiddenException('Tài khoản này không thể đăng nhập bằng Google');
+    }
+    const { passwordHash: _p, ...profile } = user;
     return this.buildSession(profile);
   }
 

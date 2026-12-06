@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Be_Vietnam_Pro, Plus_Jakarta_Sans } from 'next/font/google';
 import React from 'react';
 import { HeaderSearch } from '@/features/layout/header-search';
+import { SupportChat } from '@/features/layout/support-chat';
 import './globals.css';
 
 const bodyFont = Be_Vietnam_Pro({
@@ -43,7 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </div>
 
         <header className="site-header">
-          <div className="container nav" style={{ gap: '18px' }}>
+          <div className="container nav shop-nav">
             <a className="logo" href="/" aria-label="Mây và Len - Trang chủ">
               <span className="logo-mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
@@ -70,9 +71,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </nav>
 
             <div className="nav-actions">
-              <div className="desktop-only">
-                <HeaderSearch />
-              </div>
+
               <a className="btn btn-outline btn-sm" href="/account" aria-label="Tài khoản và Yêu thích">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
                   <circle cx="12" cy="8" r="4" />
@@ -89,6 +88,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 Giỏ hàng
               </a>
             </div>
+            <div className="shop-search"><HeaderSearch /></div>
           </div>
         </header>
 
@@ -139,6 +139,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </div>
         </footer>
+        <SupportChat />
       </body>
     </html>
   );

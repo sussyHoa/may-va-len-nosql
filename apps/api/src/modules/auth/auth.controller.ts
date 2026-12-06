@@ -18,6 +18,11 @@ export class AuthController {
     return this.authService.login(body);
   }
 
+  @Post('google')
+  async loginWithGoogle(@Body('credential') credential: unknown) {
+    return this.authService.loginWithGoogle(credential);
+  }
+
   @Get('me')
   async getCurrentUser(@Headers('authorization') authHeader?: string) {
     if (!authHeader?.startsWith('Bearer ')) {

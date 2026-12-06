@@ -112,7 +112,7 @@ export const OrderStatusSchema = z.enum([
 ]);
 export type OrderStatus = z.infer<typeof OrderStatusSchema>;
 
-export const PaymentMethodSchema = z.enum(['COD', 'VNPAY_QR']);
+export const PaymentMethodSchema = z.enum(['COD', 'VNPAY_QR', 'BANK_TRANSFER']);
 export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 export const PaymentStatusSchema = z.enum(['PENDING', 'PAID', 'FAILED']);
 export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
@@ -181,6 +181,7 @@ export const OrderDetailSchema = z.object({
   paymentMethod: PaymentMethodSchema,
   paymentStatus: PaymentStatusSchema.optional(),
   paymentUrl: z.string().url().optional(),
+  bankTransfer: z.object({ bank: z.string(), accountNumber: z.string(), accountName: z.string() }).optional(),
   shippingAddress: ShippingAddressSchema,
   items: z.array(CartItemSnapshotSchema),
   subtotalVnd: z.number().int().nonnegative(),

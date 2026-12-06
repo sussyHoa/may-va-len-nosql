@@ -57,6 +57,12 @@ export function AdminOrdersManager({
   const [trackingNumbers, setTrackingNumbers] = useState<Record<string, string>>({});
   const artisans = users.filter(({ role, status }) => role === 'artisan' && status === 'active');
 
+  function confirmOrder(order: OrderDetail) {
+    if (order.paymentMethod === 'BANK_TRANSFER' &&
+      !window.confirm(`Đã nhận đủ ${formatVnd(order.totalVnd)} cho đơn ${order.orderCode}?`)) return;
+    void onUpdateOrderStatus(order.orderCode, 'CONFIRMED');
+  }
+
   function confirmedActions(order: OrderDetail) {
     if (!order.items.some((item) => item.customOptions && Object.keys(item.customOptions).length)) {
       return <button type="button" className="mini-btn" onClick={() =>
@@ -250,13 +256,11 @@ export function AdminOrdersManager({
                               className="mini-btn"
                               style={{ width: '100%', marginTop: '2px' }}
                               onClick={() =>
-                                onUpdateOrderStatus(
-                                  order.orderCode,
-                                  col.nextStatus!,
-                                )
+                                col.nextStatus === 'CONFIRMED' ? confirmOrder(order) :
+                                  onUpdateOrderStatus(order.orderCode, col.nextStatus!)
                               }
                             >
-                              {col.nextLabel}
+                              {order.paymentMethod === 'BANK_TRANSFER' && order.status === 'PENDING' ? 'Xác nhận đã nhận tiền' : col.nextLabel}
                             </button>
                           ) : null}
                         </article>
@@ -290,7 +294,7 @@ export function AdminOrdersManager({
                     {order.shippingAddress.recipientName} • {order.shippingAddress.city}
                   </td>
                   <td className="money">{formatVnd(order.totalVnd)}</td>
-                  <td>{order.paymentMethod}</td>
+                  <td>{order.paymentMethod === 'BANK_TRANSFER' ? <><strong>Chuyển khoản</strong><br />{order.paymentStatus === 'PAID' ? 'Đã nhận tiền' : order.status === 'CANCELLED' ? 'Đã hủy' : 'Chờ đối soát'}</> : order.paymentMethod}</td>
                   <td>
                     <span
                       className={`status ${
@@ -304,17 +308,21 @@ export function AdminOrdersManager({
                     <div className="table-actions">
                       {order.status === 'PENDING' ? (
                         <>
-                          {order.paymentMethod === 'COD' && <button
+                          {order.paymentMethod !== 'VNPAY_QR' && <button
                             type="button"
                             className="mini-btn"
-                            onClick={() => onUpdateOrderStatus(order.orderCode, 'CONFIRMED')}
+                            onClick={() => confirmOrder(order)}
                           >
-                            Xác nhận đơn
+                            {order.paymentMethod === 'BANK_TRANSFER' ? 'Xác nhận đã nhận tiền' : 'Xác nhận đơn'}
                           </button>}
-                          {(order.paymentMethod === 'COD' || order.paymentStatus === 'FAILED') && <button
+                          {(order.paymentMethod !== 'VNPAY_QR' || order.paymentStatus === 'FAILED') && <button
                             type="button"
                             className="mini-btn"
-                            onClick={() => onUpdateOrderStatus(order.orderCode, 'CANCELLED')}
+                            onClick={() => {
+                              if (order.paymentMethod !== 'BANK_TRANSFER' || window.confirm(`Đã đối soát và chưa nhận tiền cho đơn ${order.orderCode}?`)) {
+                                void onUpdateOrderStatus(order.orderCode, 'CANCELLED');
+                              }
+                            }}
                           >
                             Hủy &amp; Hoàn kho
                           </button>}

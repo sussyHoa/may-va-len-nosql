@@ -29,29 +29,35 @@ export function HeaderSearch() {
       setResults([]);
       return;
     }
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
         const res = await fetch(
           `${API_BASE}/products?search=${encodeURIComponent(trimmed)}&limit=6`,
-          { cache: 'no-store' },
+          { cache: 'no-store', signal: controller.signal },
         );
         if (res.ok) {
           const json = (await res.json()) as { items?: ProductSummary[] };
+          if (controller.signal.aborted) return;
           setResults(json.items ?? []);
           setOpen(true);
         }
       } catch {
-        setResults([]);
+        if (!controller.signal.aborted) setResults([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 220);
-    return () => window.clearTimeout(timer);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      setLoading(false);
+    };
   }, [query]);
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', width: 'min(100%, 260px)' }}>
+    <div ref={wrapRef} style={{ position: 'relative', width: '100%' }}>
       <form
         onSubmit={(e) => {
           e.preventDefault();

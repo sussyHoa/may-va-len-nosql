@@ -44,9 +44,16 @@ export class OrdersController {
     return this.ordersService.getAnalytics(rawYear ? Number(rawYear) : undefined, rawQuarter ? Number(rawQuarter) : undefined);
   }
 
+  private bankTransferDetails() {
+    const bank = process.env.TRANSFER_BANK?.trim();
+    const accountNumber = process.env.TRANSFER_ACCOUNT_NUMBER?.trim();
+    const accountName = process.env.TRANSFER_ACCOUNT_NAME?.trim();
+    return bank && accountNumber && accountName ? { bank, accountNumber, accountName } : undefined;
+  }
+
   @Get('payment-methods')
   getPaymentMethods() {
-    return { vnpaySandbox: this.vnpay.isAvailable() };
+    return { vnpaySandbox: this.vnpay.isAvailable(), bankTransfer: Boolean(this.bankTransferDetails()) };
   }
 
   @Get('vnpay/ipn')
@@ -88,14 +95,21 @@ export class OrdersController {
     if (body?.paymentMethod === 'VNPAY_QR' && !this.vnpay.isAvailable()) {
       throw new ServiceUnavailableException('VNPAY Sandbox chưa được cấu hình');
     }
-    const order = await this.ordersService.placeOrder({ ...body, userId: actor.sub, customerEmail: actor.email });
+    const bankTransfer = this.bankTransferDetails();
+    if (body?.paymentMethod === 'BANK_TRANSFER' && !bankTransfer) {
+      throw new ServiceUnavailableException('Chuyển khoản ngân hàng hiện chưa khả dụng');
+    }
+    const order = await this.ordersService.placeOrder({ ...body, userId: actor.sub, customerEmail: actor.email }, bankTransfer);
     return order.paymentMethod === 'VNPAY_QR' ? { ...order, paymentUrl: this.vnpay.checkoutUrl(order, ip) } : order;
   }
 
   @Post(':codeOrId/cancel')
   async cancelOrder(@Param('codeOrId') codeOrId: string, @Headers('authorization') authorization?: string) {
     const actor = this.auth.authenticate(authorization, 'customer', 'admin');
-    await this.orderForActor(codeOrId, actor);
+    const order = await this.orderForActor(codeOrId, actor);
+    if (order.paymentMethod === 'BANK_TRANSFER' && actor.role !== 'admin') {
+      throw new ForbiddenException('Vui lòng liên hệ cửa hàng để đối soát trước khi hủy đơn chuyển khoản');
+    }
     return this.ordersService.cancelOrder(codeOrId);
   }
 

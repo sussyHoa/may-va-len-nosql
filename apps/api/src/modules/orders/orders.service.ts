@@ -41,7 +41,7 @@ export class OrdersService {
     private readonly vouchersService?: VouchersService,
   ) {}
 
-  async placeOrder(rawInput: unknown): Promise<OrderDetail> {
+  async placeOrder(rawInput: unknown, bankTransfer?: OrderDetail['bankTransfer']): Promise<OrderDetail> {
     const parsed = CreateOrderInputSchema.safeParse(rawInput);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -137,6 +137,7 @@ export class OrdersService {
         customerEmail: input.customerEmail,
         status: 'PENDING',
         paymentMethod: input.paymentMethod,
+        bankTransfer: input.paymentMethod === 'BANK_TRANSFER' ? bankTransfer : undefined,
         paymentStatus: 'PENDING',
         shippingAddress: input.shippingAddress,
         items: snapshotItems,
@@ -154,7 +155,9 @@ export class OrdersService {
             note:
               input.paymentMethod === 'VNPAY_QR'
                 ? 'Khách đặt đơn chờ thanh toán VNPAY QR'
-                : 'Khách đặt đơn COD chờ xác nhận',
+                : input.paymentMethod === 'BANK_TRANSFER'
+                  ? 'Chờ cửa hàng xác nhận chuyển khoản'
+                  : 'Khách đặt đơn COD chờ xác nhận',
           },
         ],
         createdAt: nowIso,

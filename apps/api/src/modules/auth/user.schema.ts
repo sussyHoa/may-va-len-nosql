@@ -15,6 +15,9 @@ export class User {
   @Prop({ type: String, required: true })
   passwordHash!: string;
 
+  @Prop({ type: String, unique: true, sparse: true })
+  googleSubject?: string;
+
   @Prop({ type: String, required: false, trim: true })
   phone?: string;
 

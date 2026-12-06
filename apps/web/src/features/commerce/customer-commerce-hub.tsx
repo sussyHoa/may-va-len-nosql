@@ -9,10 +9,12 @@ import {
   type CartSnapshot,
   type CartItemSnapshot,
   type OrderDetail,
+  type PaymentMethod,
   type RecommendationResponse,
   type SavedAddress,
 } from '@handmade/shared-types';
-import { clearMemberSession, getGuestSessionId, getMemberSession, saveMemberSession } from './storefront-session';
+import { BankTransferInstructions } from './bank-transfer-instructions';
+import { getGuestSessionId, getMemberSession } from './storefront-session';
 
 const DEFAULT_API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -63,6 +65,8 @@ export function CustomerCommerceHub({
   const [cart, setCart] = useState<CartSnapshot>(
     initialCart ?? emptyCart('guest', ''),
   );
+  const [cartLoading, setCartLoading] = useState(!initialCart && !onPlaceOrder);
+  const [cartFailed, setCartFailed] = useState(false);
   const [orders, setOrders] = useState<OrderDetail[]>(initialOrders);
   const [activityLogs, setActivityLogs] = useState<ActivityEvent[]>(initialActivity);
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(
@@ -72,7 +76,12 @@ export function CustomerCommerceHub({
   useEffect(() => {
     if (onPlaceOrder || onCancelOrder) return;
     setGuestSessionId(getGuestSessionId());
-    setSession(getMemberSession());
+    const member = getMemberSession();
+    setSession(member);
+    if (member) {
+      setRecipientName(member.user.fullName);
+      setPhone(member.user.phone ?? '');
+    }
   }, [onPlaceOrder, onCancelOrder]);
 
   useEffect(() => {
@@ -83,7 +92,7 @@ export function CustomerCommerceHub({
 
     async function hydrateLiveNoSqlState() {
       try {
-        const [cartRes, ordersRes, recRes, actRes] = await Promise.all([
+        const [cartResult, ordersResult, recResult, actResult] = await Promise.allSettled([
           fetch(`${DEFAULT_API_BASE}/carts/${owner}`, { cache: 'no-store', headers }),
           session ? fetch(`${DEFAULT_API_BASE}/orders`, { cache: 'no-store', headers }) : null,
           fetch(`${DEFAULT_API_BASE}/recommendations/len-milk-cotton-125g?limit=4`, {
@@ -94,23 +103,32 @@ export function CustomerCommerceHub({
           }),
         ]);
         if (!active) return;
-        if (cartRes.ok) {
+        const cartRes = cartResult.status === 'fulfilled' ? cartResult.value : undefined;
+        const ordersRes = ordersResult.status === 'fulfilled' ? ordersResult.value : undefined;
+        const recRes = recResult.status === 'fulfilled' ? recResult.value : undefined;
+        const actRes = actResult.status === 'fulfilled' ? actResult.value : undefined;
+        if (cartRes?.ok) {
           const liveCart = (await cartRes.json()) as CartSnapshot;
           if (active) setCart(liveCart);
+        } else {
+          setCartFailed(true);
         }
+        if (active) setCartLoading(false);
         if (ordersRes?.ok) {
           const liveOrders = (await ordersRes.json()) as { items: OrderDetail[] };
           setOrders(liveOrders.items);
         }
-        if (recRes.ok) {
+        if (recRes?.ok) {
           setRecommendations((await recRes.json()) as RecommendationResponse);
         }
-        if (actRes.ok) {
+        if (actRes?.ok) {
           const liveAct = (await actRes.json()) as { items: ActivityEvent[] };
           setActivityLogs(liveAct.items);
         }
       } catch {
-        // Keep default state gracefully if API is offline
+        if (active) setCartFailed(true);
+      } finally {
+        if (active) setCartLoading(false);
       }
     }
 
@@ -120,10 +138,6 @@ export function CustomerCommerceHub({
     };
   }, [guestSessionId, session, onPlaceOrder, onCancelOrder]);
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [registerName, setRegisterName] = useState('');
-  const [registering, setRegistering] = useState(false);
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [addressLabel, setAddressLabel] = useState('');
@@ -132,8 +146,10 @@ export function CustomerCommerceHub({
   const [street, setStreet] = useState('');
   const [district, setDistrict] = useState('');
   const [city, setCity] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'VNPAY_QR'>('COD');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
   const [vnpayAvailable, setVnpayAvailable] = useState(false);
+  const [bankTransferAvailable, setBankTransferAvailable] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [reviewOrderCode, setReviewOrderCode] = useState<string | null>(null);
   const [savingReview, setSavingReview] = useState(false);
@@ -166,21 +182,6 @@ export function CustomerCommerceHub({
     }
   }
 
-  function logout() {
-    clearMemberSession();
-    setSession(null);
-    setOrders([]);
-    setCart(emptyCart('guest', guestSessionId));
-    setAddresses([]);
-    setSelectedAddressId('');
-    setVouchers([]);
-    setVoucherCode('');
-    setRecipientName('');
-    setPhone('');
-    setStreet('');
-    setDistrict('');
-    setCity('');
-  }
 
   useEffect(() => {
     if (!session) return;
@@ -253,7 +254,10 @@ export function CustomerCommerceHub({
     const controller = new AbortController();
     void fetch(`${DEFAULT_API_BASE}/orders/payment-methods`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
-      .then((data) => setVnpayAvailable(data?.vnpaySandbox === true))
+      .then((data) => {
+        setVnpayAvailable(data?.vnpaySandbox === true);
+        setBankTransferAvailable(data?.bankTransfer === true);
+      })
       .catch(() => undefined);
     return () => controller.abort();
   }, [onPlaceOrder]);
@@ -296,48 +300,12 @@ export function CustomerCommerceHub({
     }
   }
 
-  async function handleLogin(event: React.FormEvent) {
-    event.preventDefault();
-    try {
-      const res = await fetch(`${DEFAULT_API_BASE}/auth/${registering ? 'register' : 'login'}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(registering ? { fullName: registerName } : {}) }),
-      });
-      if (!res.ok) {
-        const details = await res.json().catch(() => ({}));
-        throw new Error(details.message ?? (registering ? 'Đăng ký thất bại' : 'Đăng nhập thất bại'));
-      }
-      const data = (await res.json()) as AuthSession;
-      if (data.user.role !== 'customer') throw new Error('Vui lòng đăng nhập bằng tài khoản khách hàng.');
-
-      const mergeRes = await fetch(`${DEFAULT_API_BASE}/carts/merge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.accessToken}` },
-        body: JSON.stringify({
-          guestSessionId,
-          userId: data.user.id,
-        }),
-      });
-      if (mergeRes.ok) {
-        setCart((await mergeRes.json()) as CartSnapshot);
-      }
-      saveMemberSession(data);
-      setSession(data);
-      setPassword('');
-      setRecipientName(data.user.fullName);
-      setPhone(data.user.phone ?? '');
-      setStatusMessage(mergeRes.ok ? `Xin chào ${data.user.fullName}! Đã gộp giỏ hàng.` : 'Đã đăng nhập. Chưa thể gộp giỏ khách.');
-    } catch (error) {
-      setStatusMessage((error as Error).message);
-    }
-  }
-
   async function handleCheckoutSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (placingOrder) return;
+    setCheckoutError('');
     if (!recipientName.trim() || !phone.trim() || !street.trim()) {
-      setStatusMessage('Vui lòng điền đầy đủ thông tin nhận hàng COD');
+      setCheckoutError('Vui lòng điền đầy đủ thông tin nhận hàng.');
       return;
     }
 
@@ -364,7 +332,7 @@ export function CustomerCommerceHub({
         body: JSON.stringify({
           userId: session?.user.id,
           guestSessionId,
-          customerEmail: session?.user.email ?? email,
+          customerEmail: session.user.email,
           paymentMethod,
           ...(voucherCode ? { voucherCode } : {}),
           shippingAddress: {
@@ -391,10 +359,11 @@ export function CustomerCommerceHub({
       setCart(emptyCart('user', session.user.id));
       setVouchers((current) => current.filter((code) => code !== voucherCode));
       setVoucherCode('');
-      setStatusMessage(`Đã tạo đơn ${created.orderCode} (${created.paymentMethod})`);
+      setStatusMessage(`Đã tạo đơn ${created.orderCode}.`);
+      if (created.bankTransfer) document.getElementById('my-orders')?.scrollIntoView({ block: 'start' });
       if (created.paymentUrl) window.location.assign(created.paymentUrl);
     } catch (error) {
-      setStatusMessage((error as Error).message);
+      setCheckoutError((error as Error).message);
     } finally {
       setPlacingOrder(false);
     }
@@ -435,8 +404,7 @@ export function CustomerCommerceHub({
     <div className="container section">
       <div className="section-head">
         <div>
-          <span className="eyebrow">Trải nghiệm đa cơ sở dữ liệu NoSQL</span>
-          <h1>Giỏ hàng Redis • Thanh toán COD • Đơn hàng &amp; Gợi ý Neo4j</h1>
+          <h1>Giỏ hàng và thanh toán</h1>
         </div>
       </div>
 
@@ -459,18 +427,18 @@ export function CustomerCommerceHub({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
           gap: '24px',
           marginBottom: '32px',
         }}
       >
         <section className="surface" style={{ padding: '24px' }} aria-label="Giỏ hàng Redis">
-          <span className="eyebrow">Redis Key-Value Store (TTL)</span>
+
           <h2>Giỏ hàng của bạn</h2>
-          <p className="muted" style={{ fontSize: '.86rem' }}>
-            Redis Key: <code>{cart.redisKey}</code> • TTL còn lại: <strong>{cart.ttlSeconds}s</strong>
-          </p>
-          {cart.items.length === 0 && <p>Giỏ hàng đang trống.</p>}
+          {onPlaceOrder && <p className="muted">Redis Key: <code>{cart.redisKey}</code> • TTL còn lại: <strong>{cart.ttlSeconds}s</strong></p>}
+          {cartLoading && <p role="status">Đang tải giỏ hàng…</p>}
+          {cartFailed && <div role="alert"><p>Chưa tải được giỏ hàng.</p><button className="btn btn-outline" type="button" onClick={() => window.location.reload()}>Thử lại</button></div>}
+          {!cartLoading && !cartFailed && cart.items.length === 0 && <div><p>Giỏ hàng đang trống.</p><a className="btn btn-outline" href="/products">Khám phá sản phẩm</a></div>}
           {cart.items.map((item) => (
             <div
               key={JSON.stringify([item.productSlug, item.variantSku, item.customOptions])}
@@ -522,61 +490,12 @@ export function CustomerCommerceHub({
           </div>
         </section>
 
-        <section className="surface" style={{ padding: '24px' }} aria-label="Tài khoản JWT">
-          <span className="eyebrow">Xác thực JWT &amp; Gộp giỏ Redis</span>
-          <h2>{session ? `Xin chào, ${session.user.fullName}` : registering ? 'Đăng ký thành viên' : 'Đăng nhập thành viên'}</h2>
-          {session ? (
-            <div className="muted">
-              Email: <strong>{session.user.email}</strong> • Quyền: <strong>{session.user.role}</strong>
-              <button className="btn btn-outline" type="button" onClick={logout}>Đăng xuất</button>
-            </div>
-          ) : (
-            <form onSubmit={handleLogin} style={{ display: 'grid', gap: '12px' }}>
-              {registering && <label className="field">Họ và tên
-                <input required minLength={2} value={registerName} onChange={(event) => setRegisterName(event.target.value)} />
-              </label>}
-              <label>
-                Email
-                <input
-                  aria-label="Email đăng nhập"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  style={{ width: '100%', minHeight: '42px', padding: '0 12px' }}
-                />
-              </label>
-              <label>
-                Mật khẩu
-                <input
-                  aria-label="Mật khẩu đăng nhập"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  style={{ width: '100%', minHeight: '42px', padding: '0 12px' }}
-                />
-              </label>
-              <button type="submit" className="btn btn-primary">
-                {registering ? 'Tạo tài khoản' : 'Đăng nhập và gộp giỏ hàng'}
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => setRegistering((value) => !value)}>
-                {registering ? 'Đã có tài khoản' : 'Đăng ký tài khoản'}
-              </button>
-            </form>
-          )}
-        </section>
-      </div>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '24px',
-          marginBottom: '32px',
-        }}
-      >
-        <section className="surface" style={{ padding: '24px' }} aria-label="Thanh toán COD">
-          <span className="eyebrow">MongoDB Atomic Stock Reservation</span>
-          <h2>Thanh toán khi nhận hàng (COD)</h2>
+        <section className="surface" style={{ padding: '24px' }} aria-label="Thanh toán">
+          <h2>Thông tin giao hàng</h2>
+          {cartLoading || cartFailed ? <p className="muted">Thông tin thanh toán sẽ xuất hiện khi giỏ hàng tải xong.</p> : !session && !onPlaceOrder && cart.items.length > 0 ? <div className="checkout-signin">
+            <p>Đăng nhập để đặt hàng và theo dõi đơn của bạn.</p>
+            <a className="btn btn-primary" href="/account?next=cart">Đăng nhập để thanh toán</a>
+          </div> : onPlaceOrder || cart.items.length > 0 ? (
           <form onSubmit={handleCheckoutSubmit} style={{ display: 'grid', gap: '12px' }}>
             {session && addresses.length > 0 && (
               <div>
@@ -642,13 +561,15 @@ export function CustomerCommerceHub({
               <select
                 aria-label="Phương thức thanh toán"
                 value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as 'COD' | 'VNPAY_QR')}
+                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
                 style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
               >
                 <option value="COD">Thanh toán khi nhận hàng (COD)</option>
+                {bankTransferAvailable && <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>}
                 {vnpayAvailable && <option value="VNPAY_QR">Thanh toán VNPAY QR (Sandbox)</option>}
               </select>
             </label>
+            {paymentMethod === 'BANK_TRANSFER' && <p className="muted">Số tài khoản, số tiền và nội dung chuyển khoản sẽ hiện sau khi tạo đơn.</p>}
             {session && <div className="field">
               <label>Tên địa chỉ<input value={addressLabel} maxLength={60} placeholder="Nhà, văn phòng..."
                 onChange={(event) => setAddressLabel(event.target.value)} /></label>
@@ -661,14 +582,18 @@ export function CustomerCommerceHub({
                 {vouchers.map((code) => <option key={code} value={code}>{code}</option>)}
               </select>
             </label>}
+            {checkoutError && <p className="auth-error" role="alert">{checkoutError}</p>}
             <button type="submit" className="btn btn-primary" disabled={placingOrder}>
-              Đặt hàng {paymentMethod} • {formatVnd(cart.totalVnd - (voucherCode ? Math.floor(cart.subtotalVnd / 10) : 0))}
+              {placingOrder ? 'Đang đặt hàng…' : paymentMethod === 'BANK_TRANSFER' ? 'Tạo đơn chuyển khoản' : paymentMethod === 'VNPAY_QR' ? 'Tiếp tục đến VNPAY' : 'Đặt hàng COD'} • {formatVnd(cart.totalVnd - (voucherCode ? Math.floor(cart.subtotalVnd / 10) : 0))}
             </button>
           </form>
+          ) : <p className="muted">Thêm sản phẩm vào giỏ để tiếp tục.</p>}
         </section>
 
-        <section className="surface" style={{ padding: '24px' }} aria-label="Đơn hàng của tôi">
-          <span className="eyebrow">Lịch sử đơn hàng MongoDB</span>
+      </div>
+
+        <section id="my-orders" className="surface" style={{ padding: '24px' }} aria-label="Đơn hàng của tôi">
+
           <h2>Đơn hàng của tôi ({orders.length})</h2>
           {orders.length === 0 ? (
             <p className="muted">Chưa có đơn hàng nào.</p>
@@ -689,7 +614,8 @@ export function CustomerCommerceHub({
                   </div>
                   <div className="muted" style={{ fontSize: '.84rem', margin: '6px 0' }}>
                     Tổng tiền: <strong className="money">{formatVnd(order.totalVnd)}</strong> •{' '}
-                    <span>{order.paymentMethod}{order.paymentStatus ? ` · ${order.paymentStatus}` : ''}</span>
+                    <span>{order.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản ngân hàng' : order.paymentMethod}{order.paymentStatus === 'PAID' ? ' · Đã thanh toán' : ''}</span>
+                    {order.status === 'PENDING' && order.bankTransfer && <BankTransferInstructions order={order} />}
                   </div>
                   {order.trackingNumber && <p>Mã vận đơn <strong>{order.trackingNumber}</strong></p>}
                   {order.craftingAssignedTo ? (
@@ -724,7 +650,7 @@ export function CustomerCommerceHub({
                       ))}
                     </ol>
                   ) : null}
-                  {order.status === 'PENDING' && (order.paymentMethod !== 'VNPAY_QR' || order.paymentStatus === 'FAILED') ? (
+                  {order.status === 'PENDING' && (order.paymentMethod === 'COD' || order.paymentStatus === 'FAILED') ? (
                     <button
                       type="button"
                       className="btn btn-outline"
@@ -764,14 +690,10 @@ export function CustomerCommerceHub({
             </div>
           )}
         </section>
-      </div>
 
       {recommendations ? (
         <section className="surface" style={{ padding: '24px', marginBottom: '24px' }}>
-          <span className="eyebrow">
-            Neo4j Graph Recommendations ({recommendations.sourceEngine})
-          </span>
-          <h2>Gợi ý kết nối đồ thị cho {recommendations.targetSlug}</h2>
+          <h2>Có thể bạn cũng thích</h2>
           <div className="product-grid" style={{ marginTop: '16px' }}>
             {recommendations.items.map((item) => (
               <div
@@ -782,10 +704,7 @@ export function CustomerCommerceHub({
                   border: '1px solid var(--line)',
                 }}
               >
-                <strong>{item.productName}</strong>
-                <p className="muted" style={{ fontSize: '.8rem', margin: '6px 0' }}>
-                  {item.reason}
-                </p>
+                <a href={`/products/${encodeURIComponent(item.productSlug)}`}><strong>{item.productName}</strong></a>
                 <span className="money" style={{ fontWeight: 800 }}>
                   {formatVnd(item.priceVnd)}
                 </span>
@@ -796,9 +715,8 @@ export function CustomerCommerceHub({
       ) : null}
 
       {activityLogs.length > 0 ? (
-        <section className="surface" style={{ padding: '24px' }}>
-          <span className="eyebrow">Cassandra Time-Series Activity Log</span>
-          <h2>Nhật ký hoạt động gần đây (`handmade_activity.hoat_dong_nguoi_dung_theo_ngay`)</h2>
+        <details className="surface" style={{ padding: '24px' }}>
+          <summary>Nhật ký kỹ thuật của phiên mua hàng</summary>
           <ul>
             {activityLogs.map((log) => (
               <li key={log.eventId}>
@@ -807,7 +725,7 @@ export function CustomerCommerceHub({
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       ) : null}
     </div>
   );

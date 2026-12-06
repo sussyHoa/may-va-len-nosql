@@ -11,6 +11,7 @@ export interface StoredUserRecord extends UserProfile {
 }
 
 export interface UsersRepositoryPort {
+  findByGoogleSubject?(subject: string): Promise<StoredUserRecord | null>;
   findByEmail(email: string): Promise<StoredUserRecord | null>;
   findById(id: string): Promise<StoredUserRecord | null>;
   findAll(): Promise<UserProfile[]>;
@@ -21,6 +22,7 @@ export interface UsersRepositoryPort {
     fullName: string;
     email: string;
     passwordHash: string;
+    googleSubject?: string;
     phone?: string;
     role: UserRole;
   }): Promise<StoredUserRecord>;
@@ -48,6 +50,11 @@ export class MongooseUsersRepository implements UsersRepositoryPort {
 
   async findByEmail(email: string): Promise<StoredUserRecord | null> {
     const doc = await this.userModel.findOne({ email: email.toLowerCase().trim() }).lean().exec();
+    return doc ? toStoredRecord(doc as User & { _id: unknown }) : null;
+  }
+
+  async findByGoogleSubject(subject: string): Promise<StoredUserRecord | null> {
+    const doc = await this.userModel.findOne({ googleSubject: subject }).lean().exec();
     return doc ? toStoredRecord(doc as User & { _id: unknown }) : null;
   }
 
@@ -86,6 +93,7 @@ export class MongooseUsersRepository implements UsersRepositoryPort {
     fullName: string;
     email: string;
     passwordHash: string;
+    googleSubject?: string;
     phone?: string;
     role: UserRole;
   }): Promise<StoredUserRecord> {

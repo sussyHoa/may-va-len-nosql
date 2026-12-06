@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatVnd, type AuthSession, type OrderDetail, type ProductSummary } from '@handmade/shared-types';
 import {
   clearMemberSession,
@@ -8,6 +8,9 @@ import {
   getMemberSession,
   saveMemberSession,
 } from '@/features/commerce/storefront-session';
+
+import { BankTransferInstructions } from '@/features/commerce/bank-transfer-instructions';
+import { GoogleSignIn } from '@/features/commerce/google-sign-in';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1';
@@ -46,6 +49,9 @@ export default function AccountPage() {
   const [password, setPassword] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const authPending = useRef(false);
 
   async function loadSharedData(activeUser: StoredUser | null, activeToken: string | null) {
     const actorId = activeUser?.id ?? getGuestActorId();
@@ -75,6 +81,7 @@ export default function AccountPage() {
 
   useEffect(() => {
     const member = getMemberSession();
+    setReady(true);
     if (member) {
       setToken(member.accessToken);
       setUser(member.user);
@@ -86,10 +93,16 @@ export default function AccountPage() {
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
+    void signIn();
+  }
+
+  async function signIn(credential?: string) {
+    if (authPending.current) return;
+    authPending.current = true;
     setSubmitting(true);
     setFeedback(null);
     try {
-      const endpoint = authMode === 'login' ? 'auth/login' : 'auth/register';
+      const endpoint = credential ? 'auth/google' : authMode === 'login' ? 'auth/login' : 'auth/register';
       const payload =
         authMode === 'login'
           ? { email, password }
@@ -97,7 +110,7 @@ export default function AccountPage() {
       const res = await fetch(`${API_BASE}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(credential ? { credential } : payload),
       });
       const json = (await res.json()) as {
         accessToken?: string;
@@ -109,14 +122,30 @@ export default function AccountPage() {
         setFeedback(msg ?? 'Thông tin đăng nhập chưa chính xác.');
         return;
       }
+      if (json.user.role !== 'customer') {
+        setFeedback('Vui lòng sử dụng tài khoản khách hàng.');
+        return;
+      }
+      const merged = await fetch(`${API_BASE}/carts/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${json.accessToken}` },
+        body: JSON.stringify({ guestSessionId: getGuestSessionId() }),
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => null);
       saveMemberSession(json as AuthSession);
+      setPassword('');
+      if (merged?.ok && new URLSearchParams(window.location.search).get('next') === 'cart') {
+        window.location.assign('/cart');
+        return;
+      }
       setToken(json.accessToken);
       setUser(json.user);
-      setFeedback(`Xin chào ${json.user.fullName}! Bạn đã đăng nhập thành công.`);
+      setFeedback(merged?.ok ? `Xin chào ${json.user.fullName}!` : 'Đã đăng nhập. Giỏ hàng trước khi đăng nhập chưa được gộp.');
       await loadSharedData(json.user, json.accessToken);
     } catch (error) {
       setFeedback((error as Error).message);
     } finally {
+      authPending.current = false;
       setSubmitting(false);
     }
   }
@@ -126,7 +155,7 @@ export default function AccountPage() {
     setToken(null);
     setUser(null);
     setOrders([]);
-    setFeedback('Đã đăng xuất khỏi tài khoản.');
+    setFeedback(null);
   }
 
   async function handleRemoveWishlist(slug: string) {
@@ -138,6 +167,45 @@ export default function AccountPage() {
     });
     await loadSharedData(user, token);
   }
+
+  if (!ready) return <p className="container section" role="status">Đang tải tài khoản…</p>;
+
+  if (!user) return (
+    <section className="container auth-shell">
+      <div className="auth-photo" aria-hidden="true" />
+      <div className="auth-panel">
+        <a href="/products" className="auth-back">← Tiếp tục mua sắm</a>
+        <h1>{authMode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</h1>
+        <p className="muted">Lưu món bạn thích và theo dõi đơn hàng tại Mây &amp; Len.</p>
+        <form onSubmit={handleAuthSubmit} className="auth-form">
+          {authMode === 'register' && <label className="field">Họ và tên
+            <input autoComplete="name" required minLength={2} value={fullName} onChange={(event) => setFullName(event.target.value)} />
+          </label>}
+          <label className="field">Email
+            <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+          </label>
+          <label className="field">Mật khẩu
+            <input id="account-password" type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+              required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} />
+          </label>
+          <button type="button" className="auth-text-button" aria-controls="account-password" aria-pressed={showPassword}
+            onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button>
+          {feedback && <p className="auth-error" role="alert">{feedback}</p>}
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? 'Đang xử lý…' : authMode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+          </button>
+        </form>
+        <GoogleSignIn onCredential={(credential) => void signIn(credential)} />
+        <p className="auth-switch">{authMode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?'}{' '}
+          <button type="button" className="auth-text-button" disabled={submitting} onClick={() => {
+            setAuthMode(authMode === 'login' ? 'register' : 'login');
+            setPassword('');
+            setFeedback(null);
+          }}>{authMode === 'login' ? 'Đăng ký' : 'Đăng nhập'}</button>
+        </p>
+      </div>
+    </section>
+  );
 
   return (
     <>
@@ -192,12 +260,11 @@ export default function AccountPage() {
 
           {/* TAB 1: PROFILE / LOGIN */}
           {tab === 'profile' ? (
-            user ? (
               <div className="surface" style={{ padding: '28px', display: 'grid', gap: '16px', maxWidth: '580px' }}>
                 <span className="eyebrow">Thành viên Mây &amp; Len</span>
                 <h2 style={{ margin: 0 }}>{user.fullName}</h2>
                 <div className="muted">Email: <strong>{user.email}</strong></div>
-                <div className="muted">Vai trò RBAC: <strong>{user.role.toUpperCase()}</strong></div>
+
                 <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
                   <a className="btn btn-primary btn-sm" href="/products">
                     Tiếp tục mua sắm
@@ -207,77 +274,6 @@ export default function AccountPage() {
                   </button>
                 </div>
               </div>
-            ) : (
-              <form
-                className="surface"
-                onSubmit={handleAuthSubmit}
-                style={{ padding: '28px', display: 'grid', gap: '16px', maxWidth: '480px' }}
-              >
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className={authMode === 'login' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'}
-                    onClick={() => setAuthMode('login')}
-                  >
-                    Đăng nhập
-                  </button>
-                  <button
-                    type="button"
-                    className={authMode === 'register' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'}
-                    onClick={() => setAuthMode('register')}
-                  >
-                    Tạo tài khoản mới
-                  </button>
-                </div>
-
-                {authMode === 'register' ? (
-                  <label style={{ display: 'grid', gap: '6px', fontSize: '.9rem', fontWeight: 600 }}>
-                    Họ và tên
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Nguyễn Minh Anh"
-                      style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid var(--line)' }}
-                    />
-                  </label>
-                ) : null}
-
-                <label style={{ display: 'grid', gap: '6px', fontSize: '.9rem', fontWeight: 600 }}>
-                  Email
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="ban@example.com"
-                    style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid var(--line)' }}
-                  />
-                </label>
-
-                <label style={{ display: 'grid', gap: '6px', fontSize: '.9rem', fontWeight: 600 }}>
-                  Mật khẩu (tối thiểu 8 ký tự)
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••"
-                    style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid var(--line)' }}
-                  />
-                </label>
-
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting
-                    ? 'Đang xử lý...'
-                    : authMode === 'login'
-                      ? 'Đăng nhập ngay'
-                      : 'Đăng ký thành viên'}
-                </button>
-              </form>
-            )
           ) : null}
 
           {/* TAB 2: ORDER HISTORY */}
@@ -302,7 +298,7 @@ export default function AccountPage() {
                     style={{ padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}
                   >
                     <div>
-                      <strong>{order.orderCode}</strong> • <span className="muted">{order.paymentMethod}</span>
+                      <strong>{order.orderCode}</strong> • <span className="muted">{order.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản ngân hàng' : order.paymentMethod}</span>
                       <div className="muted" style={{ fontSize: '.86rem' }}>
                         {order.items.length} sản phẩm • Trạng thái: <strong>{order.status}</strong>
                       </div>
@@ -318,6 +314,7 @@ export default function AccountPage() {
                         Xem tiến độ
                       </a>
                     </div>
+                    {order.bankTransfer && <BankTransferInstructions order={order} />}
                   </div>
                 ))
               )}
@@ -329,10 +326,10 @@ export default function AccountPage() {
             wishlist.length === 0 ? (
               <div className="surface" style={{ padding: '28px' }}>
                 <p className="muted" style={{ marginBottom: '12px' }}>
-                  Danh sách yêu thích (lưu trên Redis) hiện đang trống. Bấm nút <strong>Lưu yêu thích</strong> trên trang sản phẩm để lưu lại nhé!
+                  Danh sách yêu thích hiện đang trống. Bấm nút <strong>Lưu yêu thích</strong> trên trang sản phẩm để lưu lại nhé!
                 </p>
                 <a className="btn btn-primary btn-sm" href="/products">
-                  Xem 20 sản phẩm
+                  Khám phá sản phẩm
                 </a>
               </div>
             ) : (
