@@ -499,7 +499,7 @@ export function CustomerCommerceHub({
             <p>Đăng nhập để đặt hàng và theo dõi đơn của bạn.</p>
             <a className="btn btn-primary" href="/account?next=cart">Đăng nhập để thanh toán</a>
           </div> : onPlaceOrder || cart.items.length > 0 ? (
-          <form onSubmit={handleCheckoutSubmit} style={{ display: 'grid', gap: '12px' }}>
+          <form onSubmit={handleCheckoutSubmit} className="checkout-form">
             {session && addresses.length > 0 && (
               <div>
                 <label className="field">Địa chỉ đã lưu
@@ -515,38 +515,34 @@ export function CustomerCommerceHub({
             <label>
               Người nhận
               <input
-                aria-label="Người nhận"
+                aria-label="Người nhận" autoComplete="shipping name"
                 value={recipientName}
                 onChange={(e) => setRecipientName(e.target.value)}
-                style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
               />
             </label>
             <label>
               Số điện thoại
               <input
-                aria-label="Số điện thoại"
+                aria-label="Số điện thoại" type="tel" autoComplete="shipping tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
               />
             </label>
             <label>
               Địa chỉ
               <input
-                aria-label="Địa chỉ nhận hàng"
+                aria-label="Địa chỉ nhận hàng" autoComplete="shipping address-line1"
                 value={street}
                 onChange={(e) => setStreet(e.target.value)}
-                style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
               />
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div className="checkout-locality">
               <label>
                 Quận / Huyện
                 <input
                   aria-label="Quận Huyện"
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
                 />
               </label>
               <label>
@@ -555,7 +551,6 @@ export function CustomerCommerceHub({
                   aria-label="Tỉnh Thành phố"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
                 />
               </label>
             </div>
@@ -565,7 +560,6 @@ export function CustomerCommerceHub({
                 aria-label="Phương thức thanh toán"
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
               >
                 <option value="COD">Thanh toán khi nhận hàng (COD)</option>
                 {bankTransferAvailable && <option value="BANK_TRANSFER">Chuyển khoản ngân hàng / VietQR</option>}

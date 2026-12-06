@@ -38,6 +38,34 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select, textarea { font: inherit; }
+@layer components {
+  :where(input:not([type]), input[type="text"], input[type="email"], input[type="password"],
+    input[type="search"], input[type="tel"], input[type="number"], input[type="url"],
+    input[type="file"], select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #a99b90;
+    border-radius: var(--radius-sm);
+    background-color: var(--paper);
+    color: var(--ink);
+    font-size: max(1em, 16px);
+  }
+  :where(input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"]) {
+    border-color: var(--danger);
+  }
+}
+.checkout-form { display: grid; gap: 12px; }
+.checkout-form label { display: grid; gap: 6px; min-width: 0; }
+.checkout-form :is(input, select) { width: 100%; }
+.checkout-form select { padding-inline-end: 24px; text-overflow: ellipsis; }
+.checkout-locality {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  gap: 10px;
+}
 button, a { -webkit-tap-highlight-color: transparent; }
 button { color: inherit; }
 img, svg { display: block; }
