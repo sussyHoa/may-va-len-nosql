@@ -30,7 +30,7 @@ export class Order {
   paymentMethod!: PaymentMethod;
 
   @Prop({ type: Object })
-  bankTransfer?: { bank: string; accountNumber: string; accountName: string };
+  bankTransfer?: { bank: string; accountNumber: string; accountName: string; qrPayload?: string };
 
   @Prop({ type: String })
   paymentStatus?: PaymentStatus;

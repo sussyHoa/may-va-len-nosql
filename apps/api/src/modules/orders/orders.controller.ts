@@ -48,7 +48,9 @@ export class OrdersController {
     const bank = process.env.TRANSFER_BANK?.trim();
     const accountNumber = process.env.TRANSFER_ACCOUNT_NUMBER?.trim();
     const accountName = process.env.TRANSFER_ACCOUNT_NAME?.trim();
-    return bank && accountNumber && accountName ? { bank, accountNumber, accountName } : undefined;
+    if (!bank || !accountNumber || !accountName) return undefined;
+    const qrPayload = process.env.TRANSFER_VIETQR_PAYLOAD?.trim();
+    return { bank, accountNumber, accountName, qrPayload };
   }
 
   @Get('payment-methods')

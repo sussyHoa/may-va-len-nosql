@@ -181,7 +181,12 @@ export const OrderDetailSchema = z.object({
   paymentMethod: PaymentMethodSchema,
   paymentStatus: PaymentStatusSchema.optional(),
   paymentUrl: z.string().url().optional(),
-  bankTransfer: z.object({ bank: z.string(), accountNumber: z.string(), accountName: z.string() }).optional(),
+  bankTransfer: z.object({
+    bank: z.string(),
+    accountNumber: z.string(),
+    accountName: z.string(),
+    qrPayload: z.string().max(512).optional(),
+  }).optional(),
   shippingAddress: ShippingAddressSchema,
   items: z.array(CartItemSnapshotSchema),
   subtotalVnd: z.number().int().nonnegative(),

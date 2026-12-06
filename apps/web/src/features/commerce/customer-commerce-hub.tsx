@@ -369,7 +369,7 @@ export function CustomerCommerceHub({
       setVouchers((current) => current.filter((code) => code !== voucherCode));
       setVoucherCode('');
       setStatusMessage(`Đã tạo đơn ${created.orderCode}.`);
-      if (created.bankTransfer) document.getElementById('my-orders')?.scrollIntoView({ block: 'start' });
+      if (created.bankTransfer) document.getElementById('my-orders')?.scrollIntoView?.({ block: 'start' });
       if (created.paymentUrl) window.location.assign(created.paymentUrl);
     } catch (error) {
       setCheckoutError((error as Error).message);
@@ -568,11 +568,11 @@ export function CustomerCommerceHub({
                 style={{ width: '100%', minHeight: '40px', padding: '0 10px' }}
               >
                 <option value="COD">Thanh toán khi nhận hàng (COD)</option>
-                {bankTransferAvailable && <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>}
+                {bankTransferAvailable && <option value="BANK_TRANSFER">Chuyển khoản ngân hàng / VietQR</option>}
                 {vnpayAvailable && <option value="VNPAY_QR">Thanh toán VNPAY QR (Sandbox)</option>}
               </select>
             </label>
-            {paymentMethod === 'BANK_TRANSFER' && <p className="muted">Số tài khoản, số tiền và nội dung chuyển khoản sẽ hiện sau khi tạo đơn.</p>}
+            {paymentMethod === 'BANK_TRANSFER' && <p className="muted">Thông tin chuyển khoản và mã VietQR (nếu có) sẽ hiện sau khi tạo đơn.</p>}
             {session && <div className="field">
               <label>Tên địa chỉ<input value={addressLabel} maxLength={60} placeholder="Nhà, văn phòng..."
                 onChange={(event) => setAddressLabel(event.target.value)} /></label>

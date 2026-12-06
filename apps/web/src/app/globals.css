@@ -338,6 +338,8 @@ h3 { font-size: 1.08rem; font-weight: 700; }
 .cart-recommendations .product-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 .cart-recommendations .product-grid > div { min-width: 0; overflow-wrap: anywhere; }
 
+.bank-qr { display: grid; justify-items: start; gap: 8px; margin-bottom: 12px; }
+.bank-qr img { width: min(100%, 192px); height: auto; background: white; }
 
 .password-control { position: relative; }
 .password-control input { width: 100%; padding-inline-end: 54px; }
