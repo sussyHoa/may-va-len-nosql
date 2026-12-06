@@ -320,3 +320,6 @@ h3 { font-size: 1.08rem; font-weight: 700; }
   .auth-form input, .support-panel input { font-size: 16px; }
   .support-panel { max-height: min(480px, calc(100dvh - 80px)); }
 }
+
+.cart-recommendations .product-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.cart-recommendations .product-grid > div { min-width: 0; overflow-wrap: anywhere; }

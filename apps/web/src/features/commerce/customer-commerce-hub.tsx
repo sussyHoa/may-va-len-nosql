@@ -696,7 +696,7 @@ export function CustomerCommerceHub({
         </section>
 
       {recommendations ? (
-        <section className="surface" style={{ padding: '24px', marginBottom: '24px' }}>
+        <section className="surface cart-recommendations" style={{ padding: '24px', marginBottom: '24px' }}>
           <h2>Có thể bạn cũng thích</h2>
           <div className="product-grid" style={{ marginTop: '16px' }}>
             {recommendations.items.map((item) => (
