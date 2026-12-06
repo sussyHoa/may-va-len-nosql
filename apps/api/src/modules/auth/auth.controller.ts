@@ -37,6 +37,12 @@ export class AuthController {
     return this.authService.requestPasswordReset(email);
   }
 
+  @Post('password-reset-status')
+  async resetStatus(@Body('token') token: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.attempts.reserve(req, res, 'reset-status', 30);
+    return this.authService.passwordResetStatus(token);
+  }
+
   @Post('password-reset-confirm')
   async confirmReset(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     await this.attempts.reserve(req, res, 'confirm-reset', 5);

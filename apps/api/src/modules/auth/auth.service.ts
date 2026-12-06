@@ -262,6 +262,16 @@ export class AuthService {
     return result;
   }
 
+  async passwordResetStatus(token: unknown) {
+    const parsed = z.string().regex(/^[0-9a-f]{64}$/).safeParse(token);
+    if (!parsed.success || !await this.usersRepository.hasValidPasswordReset?.(
+      createHash('sha256').update(parsed.data).digest('hex'),
+    )) {
+      throw new BadRequestException('Liên kết đã hết hạn hoặc đã được sử dụng.');
+    }
+    return { valid: true };
+  }
+
   async confirmPasswordReset(body: unknown) {
     const parsed = z.object({ token: z.string().regex(/^[0-9a-f]{64}$/), password: z.string().min(8).max(128) }).safeParse(body);
     if (!parsed.success) throw new BadRequestException('Liên kết hoặc mật khẩu mới không hợp lệ.');

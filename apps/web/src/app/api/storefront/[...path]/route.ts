@@ -8,7 +8,7 @@ const secure = process.env.NODE_ENV === 'production';
 const cookie = secure ? '__Host-maylen-session' : 'maylen-session';
 const mutations = new Set(['POST', 'PATCH', 'DELETE']);
 const signIn = /^auth\/(login|register|google)$/;
-const publicPosts = /^auth\/(password-reset|password-reset-confirm)$/;
+const publicPosts = /^auth\/(password-reset|password-reset-confirm|password-reset-status)$/;
 const routes: Record<string, RegExp> = {
   GET: /^(auth\/profile|auth\/addresses|carts\/(guest|user)\/[\w-]+|orders(?:\/[\w-]+)?|reviews\/vouchers|nosql-lab\/wishlist)$/,
   POST: /^(auth\/addresses|carts\/merge|carts\/(guest|user)\/[\w-]+\/items|orders(?:\/[\w-]+\/cancel)?|reviews|nosql-lab\/wishlist\/toggle)$/,

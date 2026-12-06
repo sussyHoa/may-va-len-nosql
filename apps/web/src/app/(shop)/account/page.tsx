@@ -38,6 +38,7 @@ export default function AccountPage() {
   const [recovery, setRecovery] = useState<'request' | 'confirm' | null>(null);
   const [resetToken, setResetToken] = useState('');
   const [resetFeedback, setResetFeedback] = useState('');
+  const [verifiedResetToken, setVerifiedResetToken] = useState('');
   const [orders, setOrders] = useState<OrderDetail[]>([]);
   const [wishlist, setWishlist] = useState<ProductSummary[]>([]);
   const [vouchers, setVouchers] = useState<VoucherDto[]>([]);
@@ -81,6 +82,16 @@ export default function AccountPage() {
     if (reset) {
       setResetToken(reset);
       setRecovery('confirm');
+      setSubmitting(true);
+      void fetch(`${STOREFRONT_API}/auth/password-reset-status`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: reset }), signal: AbortSignal.timeout(12000),
+      }).then(async (response) => {
+        if (response.ok) { setVerifiedResetToken(reset); return; }
+        const failure = await response.json().catch(() => ({}));
+        setFeedback(failure.message ?? 'Chưa thể kiểm tra liên kết.');
+      }).catch(() => setFeedback('Chưa thể kiểm tra liên kết. Kiểm tra mạng hoặc gửi yêu cầu mới.'))
+        .finally(() => setSubmitting(false));
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } else if (new URLSearchParams(window.location.search).get('recover') === '1') {
       setRecovery('request');
@@ -100,7 +111,7 @@ export default function AccountPage() {
     (authMode === 'register' || recovery === 'confirm') && password.length < 8 ? 'Mật khẩu cần ít nhất 8 ký tự.' : '';
 
   async function recoverPassword() {
-    if (authPending.current) return;
+    if (authPending.current || (recovery === 'confirm' && (!resetToken || verifiedResetToken !== resetToken))) return;
     authPending.current = true;
     setSubmitting(true);
     setFeedback(null);
@@ -231,7 +242,7 @@ export default function AccountPage() {
               onBlur={() => setTouched((v) => ({ ...v, email: true }))} onChange={(event) => setEmail(event.target.value)} />
             {touched.email && emailError && <small id="email-error" className="auth-error">{emailError}</small>}
           </label>}
-          {recovery !== 'request' && <div className="field">
+          {(recovery !== 'request' && recovery !== 'confirm' || recovery === 'confirm' && Boolean(verifiedResetToken)) && <div className="field">
             <label htmlFor="account-password">Mật khẩu</label>
             <div className="password-control">
               <input id="account-password" type={showPassword ? 'text' : 'password'}
@@ -253,11 +264,18 @@ export default function AccountPage() {
           </div>}
           {feedback && <p className="auth-error" role="alert">{feedback}</p>}
           {resetFeedback && <p role="status">{resetFeedback}</p>}
-          <button type="submit" className="btn btn-primary" disabled={submitting} aria-busy={submitting}>
+          {recovery === 'confirm' && !verifiedResetToken ? (
+            submitting ? <p role="status">Đang kiểm tra liên kết…</p> :
+              <button type="button" className="btn btn-outline" onClick={() => {
+                setResetToken('');
+                setFeedback(null);
+                setRecovery('request');
+              }}>Yêu cầu liên kết mới</button>
+          ) : <button type="submit" className="btn btn-primary" disabled={submitting} aria-busy={submitting}>
             {submitting && <span className="auth-spinner" aria-hidden="true" />}
             {submitting ? 'Đang xử lý…' : recovery === 'request' ? 'Gửi liên kết' : recovery === 'confirm' ? 'Lưu mật khẩu mới' :
               authMode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
-          </button>
+          </button>}
         </form>
         {!recovery && <div inert={submitting}><GoogleSignIn onCredential={(credential) => void signIn(credential)} /></div>}
         <p className="auth-switch">{!recovery && (authMode === 'login' ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? ')}
@@ -310,6 +328,7 @@ export default function AccountPage() {
             ))}
           </div>
 
+          {resetFeedback && <p className="surface" role="status" style={{ padding: '14px 18px' }}>{resetFeedback}</p>}
           {feedback ? (
             <div
               role="status"
