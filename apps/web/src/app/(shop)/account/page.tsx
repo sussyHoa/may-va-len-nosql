@@ -111,15 +111,16 @@ export default function AccountPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(credential ? { credential } : payload),
+        signal: AbortSignal.timeout(10000),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         accessToken?: string;
         user?: StoredUser;
         message?: string | string[];
       };
       if (!res.ok || !json.accessToken || !json.user) {
         const msg = Array.isArray(json.message) ? json.message.join(', ') : json.message;
-        setFeedback(msg ?? 'Thông tin đăng nhập chưa chính xác.');
+        setFeedback(msg ?? 'Chưa thể đăng nhập lúc này. Vui lòng thử lại.');
         return;
       }
       if (json.user.role !== 'customer') {
@@ -142,8 +143,8 @@ export default function AccountPage() {
       setUser(json.user);
       setFeedback(merged?.ok ? `Xin chào ${json.user.fullName}!` : 'Đã đăng nhập. Giỏ hàng trước khi đăng nhập chưa được gộp.');
       await loadSharedData(json.user, json.accessToken);
-    } catch (error) {
-      setFeedback((error as Error).message);
+    } catch {
+      setFeedback('Không kết nối được để đăng nhập. Kiểm tra mạng rồi thử lại.');
     } finally {
       authPending.current = false;
       setSubmitting(false);

@@ -5,9 +5,9 @@ import React, { useRef, useState } from 'react';
 const topics = [
   { title: 'Tìm sản phẩm', keywords: /len|kit|san pham|tim|mau|moc/, answer: 'Bạn có thể lọc theo nhóm sản phẩm, giá và thuộc tính. Xưởng phối len giúp chọn màu và tính số cuộn cho dự án.', link: '/products', action: 'Xem sản phẩm' },
   { title: 'Phí giao hàng', keywords: /ship|phi|giao|van chuyen/, answer: 'Đơn từ 499.000đ được miễn phí vận chuyển. Bạn có thể xem phí và tổng tiền của đơn trong giỏ hàng.', link: '/cart', action: 'Xem giỏ hàng' },
-  { title: 'Thanh toán', keywords: /thanh toan|chuyen khoan|vnpay|cod|tien/, answer: 'Bạn có thể trả khi nhận hàng. Khi chuyển khoản hoặc VNPAY khả dụng, giỏ hàng sẽ hiển thị lựa chọn tương ứng. Hãy dùng thông tin chuyển khoản hiện trên đơn.', link: '/cart', action: 'Đến giỏ hàng' },
+  { title: 'Thanh toán', keywords: /thanh toan|chuyen khoan|vnpay|\bcod\b|tra tien|chuyen tien/, answer: 'Bạn có thể trả khi nhận hàng. Khi chuyển khoản hoặc VNPAY khả dụng, giỏ hàng sẽ hiển thị lựa chọn tương ứng. Hãy dùng thông tin chuyển khoản hiện trên đơn.', link: '/cart', action: 'Đến giỏ hàng' },
   { title: 'Theo dõi đơn', keywords: /don|tra cuu|tien do|van don/, answer: 'Nhập mã đơn để xem tiến độ. Bạn cũng có thể mở đơn từ lịch sử mua hàng trong tài khoản.', link: '/orders/track', action: 'Tra cứu đơn hàng' },
-  { title: 'Liên hệ cửa hàng', keywords: /doi|tra hang|hoan|huy|lien he|nhan vien|ho tro/, answer: 'Bạn có thể gửi email tới Mây & Len. Nếu hỏi về đơn đã đặt, hãy ghi mã đơn để cửa hàng dễ kiểm tra.', link: 'mailto:hello@mayvalen.vn', action: 'Gửi email hỗ trợ' },
+  { title: 'Liên hệ cửa hàng', keywords: /doi hang|doi tra|tra hang|hoan tien|huy don|lien he|nhan vien|ho tro/, answer: 'Bạn có thể gửi email tới Mây & Len. Nếu hỏi về đơn đã đặt, hãy ghi mã đơn để cửa hàng dễ kiểm tra.', link: 'mailto:hello@mayvalen.vn', action: 'Gửi email hỗ trợ' },
 ];
 
 export function SupportChat() {
@@ -46,7 +46,7 @@ export function SupportChat() {
           const value = question.trim();
           if (!value) return;
           const normalized = value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
-          const topic = [topics[4], topics[2], topics[3], topics[1], topics[0]].find((item) => item.keywords.test(normalized));
+          const topic = [topics[4], topics[2], topics[1], topics[3], topics[0]].find((item) => item.keywords.test(normalized));
           setReply({ question: value, topic: topic ?? { ...topics[4], answer: 'Mình chưa có câu trả lời cho câu hỏi này. Bạn có thể liên hệ cửa hàng để được hỗ trợ.' } });
           setQuestion('');
         }}>

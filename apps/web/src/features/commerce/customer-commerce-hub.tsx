@@ -67,6 +67,7 @@ export function CustomerCommerceHub({
   );
   const [cartLoading, setCartLoading] = useState(!initialCart && !onPlaceOrder);
   const [cartFailed, setCartFailed] = useState(false);
+  const [cartAttempt, setCartAttempt] = useState(0);
   const [orders, setOrders] = useState<OrderDetail[]>(initialOrders);
   const [activityLogs, setActivityLogs] = useState<ActivityEvent[]>(initialActivity);
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(
@@ -90,10 +91,27 @@ export function CustomerCommerceHub({
     const owner = session ? `user/${encodeURIComponent(session.user.id)}` : `guest/${guestSessionId}`;
     const headers = session ? { Authorization: `Bearer ${session.accessToken}` } : undefined;
 
+    setCartLoading(true);
+    setCartFailed(false);
+
+    async function loadCart() {
+      try {
+        const res = await fetch(`${DEFAULT_API_BASE}/carts/${owner}`, {
+          cache: 'no-store', headers, signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) throw new Error('Cart request failed');
+        const liveCart = (await res.json()) as CartSnapshot;
+        if (active) setCart(liveCart);
+      } catch {
+        if (active) setCartFailed(true);
+      } finally {
+        if (active) setCartLoading(false);
+      }
+    }
+
     async function hydrateLiveNoSqlState() {
       try {
-        const [cartResult, ordersResult, recResult, actResult] = await Promise.allSettled([
-          fetch(`${DEFAULT_API_BASE}/carts/${owner}`, { cache: 'no-store', headers }),
+        const [ordersResult, recResult, actResult] = await Promise.allSettled([
           session ? fetch(`${DEFAULT_API_BASE}/orders`, { cache: 'no-store', headers }) : null,
           fetch(`${DEFAULT_API_BASE}/recommendations/len-milk-cotton-125g?limit=4`, {
             cache: 'no-store',
@@ -103,17 +121,9 @@ export function CustomerCommerceHub({
           }),
         ]);
         if (!active) return;
-        const cartRes = cartResult.status === 'fulfilled' ? cartResult.value : undefined;
         const ordersRes = ordersResult.status === 'fulfilled' ? ordersResult.value : undefined;
         const recRes = recResult.status === 'fulfilled' ? recResult.value : undefined;
         const actRes = actResult.status === 'fulfilled' ? actResult.value : undefined;
-        if (cartRes?.ok) {
-          const liveCart = (await cartRes.json()) as CartSnapshot;
-          if (active) setCart(liveCart);
-        } else {
-          setCartFailed(true);
-        }
-        if (active) setCartLoading(false);
         if (ordersRes?.ok) {
           const liveOrders = (await ordersRes.json()) as { items: OrderDetail[] };
           setOrders(liveOrders.items);
@@ -126,17 +136,16 @@ export function CustomerCommerceHub({
           setActivityLogs(liveAct.items);
         }
       } catch {
-        if (active) setCartFailed(true);
-      } finally {
-        if (active) setCartLoading(false);
+        // Secondary content must not change cart availability.
       }
     }
 
+    void loadCart();
     void hydrateLiveNoSqlState();
     return () => {
       active = false;
     };
-  }, [guestSessionId, session, onPlaceOrder, onCancelOrder]);
+  }, [guestSessionId, session, onPlaceOrder, onCancelOrder, cartAttempt]);
 
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
@@ -437,17 +446,12 @@ export function CustomerCommerceHub({
           <h2>Giỏ hàng của bạn</h2>
           {onPlaceOrder && <p className="muted">Redis Key: <code>{cart.redisKey}</code> • TTL còn lại: <strong>{cart.ttlSeconds}s</strong></p>}
           {cartLoading && <p role="status">Đang tải giỏ hàng…</p>}
-          {cartFailed && <div role="alert"><p>Chưa tải được giỏ hàng.</p><button className="btn btn-outline" type="button" onClick={() => window.location.reload()}>Thử lại</button></div>}
+          {cartFailed && <div role="alert"><p>Chưa tải được giỏ hàng. Kiểm tra kết nối rồi thử lại.</p><button className="btn btn-outline" type="button" onClick={() => setCartAttempt((attempt) => attempt + 1)}>Thử lại</button></div>}
           {!cartLoading && !cartFailed && cart.items.length === 0 && <div><p>Giỏ hàng đang trống.</p><a className="btn btn-outline" href="/products">Khám phá sản phẩm</a></div>}
           {cart.items.map((item) => (
             <div
               key={JSON.stringify([item.productSlug, item.variantSku, item.customOptions])}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '12px 0',
-                borderBottom: '1px solid var(--line)',
-              }}
+              className="cart-line"
             >
               <div>
                 <strong>{item.productName}</strong>
@@ -457,7 +461,7 @@ export function CustomerCommerceHub({
                 </div>
                 {item.customOptions ? (
                   <div style={{ fontSize: '.78rem', color: '#1e654f', marginTop: '2px' }}>
-                    Custom:{' '}
+                    Cá nhân hóa:{' '}
                     {[
                       item.customOptions.engravedName
                         ? `Thêu "${item.customOptions.engravedName}"`
@@ -470,7 +474,7 @@ export function CustomerCommerceHub({
                       .join(' • ')}
                   </div>
                 ) : null}
-                <div>
+                <div className="cart-line-actions">
                   <button className="btn btn-outline" type="button" disabled={changingCart}
                     aria-label={`Giảm số lượng ${item.productName}`}
                     onClick={() => changeQuantity(item, item.quantity - 1)}>−</button>
@@ -484,10 +488,10 @@ export function CustomerCommerceHub({
               <strong className="money">{formatVnd(item.lineTotalVnd)}</strong>
             </div>
           ))}
-          <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'space-between' }}>
-            <span>Tổng thanh toán (kèm phí ship):</span>
+          {(!cartLoading && !cartFailed && cart.items.length > 0 || onPlaceOrder) && <div className="cart-total">
+            <span>Tổng tiền gồm phí giao hàng</span>
             <strong className="money">{formatVnd(cart.totalVnd)}</strong>
-          </div>
+          </div>}
         </section>
 
         <section className="surface" style={{ padding: '24px' }} aria-label="Thanh toán">

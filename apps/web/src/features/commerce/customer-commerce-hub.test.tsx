@@ -76,3 +76,28 @@ describe('CustomerCommerceHub (Stages 6-9 UI)', () => {
     expect(await screen.findByText('CANCELLED')).toBeInTheDocument();
   });
 });
+
+it('offers an in-page retry when the cart request fails and recovers to an empty cart', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'guest-mobile-test' });
+  const cart = {
+    ownerType: 'guest', ownerId: 'guest-mobile-test', items: [], itemCount: 0,
+    subtotalVnd: 0, shippingFeeVnd: 0, totalVnd: 0,
+  };
+  let cartRequests = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/carts/guest/')) {
+      if (++cartRequests === 1) throw new TypeError('Network unavailable');
+      return Response.json(cart);
+    }
+    return new Response(null, { status: 503 });
+  }));
+  try {
+    render(<CustomerCommerceHub />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Kiểm tra kết nối');
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByText('Giỏ hàng đang trống.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Đặt hàng/ })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

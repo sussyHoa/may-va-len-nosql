@@ -307,3 +307,16 @@ h3 { font-size: 1.08rem; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+.cart-line, .cart-total { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; }
+.cart-line { padding-block: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.cart-line > div { flex: 1 1 160px; min-width: 0; }
+.cart-line-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cart-line-actions .btn { min-width: 44px; padding-inline: 11px; }
+.cart-total { margin-top: 14px; }
+#my-orders > div, #my-orders article { min-width: 0; }
+.support-panel header button { background: transparent; }
+@media (max-width: 480px) {
+  .auth-form input, .support-panel input { font-size: 16px; }
+  .support-panel { max-height: min(480px, calc(100dvh - 80px)); }
+}
