@@ -166,7 +166,7 @@ export default function AdminOrdersPage() {
       <div className="admin-head">
         <div>
           <span className="eyebrow">Điều phối vận hành NoSQL</span>
-          <h1>Đơn hàng COD • Đánh giá • Khách hàng</h1>
+          <h1>Đơn hàng, đánh giá và khách hàng</h1>
           <p>Xác nhận đơn hàng, hoàn kho tự động khi hủy và phản hồi đánh giá đã xác minh.</p>
         </div>
       </div>

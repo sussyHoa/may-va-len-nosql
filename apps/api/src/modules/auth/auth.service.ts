@@ -4,10 +4,12 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
   LoginInputSchema,
   RegisterInputSchema,
@@ -16,6 +18,8 @@ import {
   type UserProfile,
   type UserRole,
 } from '@handmade/shared-types';
+import { z } from 'zod';
+import { OAuth2Client } from 'google-auth-library';
 import { USERS_REPOSITORY, type UsersRepositoryPort } from './users.repository.js';
 
 export interface JwtClaims {
@@ -55,6 +59,9 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly missingAccountHash = hashPassword(randomBytes(32).toString('hex'));
+  private readonly google = new OAuth2Client();
   private readonly secret: string;
 
   constructor(
@@ -92,7 +99,7 @@ export class AuthService {
       .update(`${header}.${payload}`)
       .digest('base64url');
 
-    if (signature !== expectedSig) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(signature) || !timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSig))) {
       throw new UnauthorizedException('Chữ ký token không hợp lệ');
     }
 
@@ -160,14 +167,119 @@ export class AuthService {
     }
 
     const found = await this.usersRepository.findByEmail(parsed.data.email);
+    const passwordMatches = verifyPassword(parsed.data.password, found?.passwordHash ?? this.missingAccountHash);
     if (!found || found.status !== 'active' ||
       (process.env.NODE_ENV === 'production' && found.role === 'admin' && parsed.data.password === DEMO_ADMIN_PASSWORD) ||
-      !verifyPassword(parsed.data.password, found.passwordHash)) {
+      !passwordMatches) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
     const { passwordHash: _p, ...profile } = found;
     return this.buildSession(profile);
+  }
+
+  async loginWithGoogle(credential: unknown): Promise<AuthSession> {
+    const audience = process.env.GOOGLE_CLIENT_ID?.trim();
+    if (!audience) throw new ServiceUnavailableException('Đăng nhập Google hiện chưa khả dụng');
+    if (typeof credential !== 'string' || credential.length > 8192) {
+      throw new BadRequestException('Thông tin đăng nhập Google không hợp lệ');
+    }
+
+    const ticket = await this.google.verifyIdToken({ idToken: credential, audience }).catch(() => {
+      throw new UnauthorizedException('Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn');
+    });
+    const identity = ticket.getPayload();
+    if (!identity?.sub || !identity.email || !identity.email_verified) {
+      throw new UnauthorizedException('Google chưa xác minh email của tài khoản này');
+    }
+
+    let user = await this.usersRepository.findByGoogleSubject?.(identity.sub);
+    if (!user) {
+      try {
+        user = await this.usersRepository.create({
+          email: identity.email,
+          fullName: identity.name?.trim().slice(0, 100) || 'Khách hàng Mây & Len',
+          passwordHash: hashPassword(randomBytes(32).toString('hex')),
+          googleSubject: identity.sub,
+          role: 'customer',
+        });
+      } catch (error) {
+        if (!(error instanceof ConflictException)) throw error;
+        user = await this.usersRepository.findByGoogleSubject?.(identity.sub);
+        if (!user) throw new ConflictException('Email đã có tài khoản. Bạn hãy đăng nhập bằng mật khẩu.');
+      }
+    }
+    if (user.status !== 'active' || user.role !== 'customer') {
+      throw new ForbiddenException('Tài khoản này không thể đăng nhập bằng Google');
+    }
+    const { passwordHash: _p, ...profile } = user;
+    return this.buildSession(profile);
+  }
+
+  async getProfile(id: string, ...roles: UserRole[]): Promise<UserProfile> {
+    const user = await this.usersRepository.findById(id);
+    if (!user || user.status !== 'active' || !roles.includes(user.role)) {
+      throw new UnauthorizedException('Phiên đăng nhập không còn hiệu lực');
+    }
+    const { passwordHash: _passwordHash, ...profile } = user;
+    return profile;
+  }
+
+  async requestPasswordReset(email: unknown) {
+    const parsed = z.string().trim().email().max(254).safeParse(email);
+    if (!parsed.success) throw new BadRequestException('Email chưa đúng định dạng.');
+    const key = process.env.RESEND_API_KEY;
+    const from = process.env.AUTH_RESET_FROM;
+    const origin = process.env.AUTH_RESET_ORIGIN;
+    if (!key || !from || !origin) throw new ServiceUnavailableException('Email đặt lại mật khẩu chưa khả dụng.');
+    const resetUrl = new URL('/account', origin);
+    if (resetUrl.protocol !== 'https:') throw new ServiceUnavailableException('Email đặt lại mật khẩu chưa khả dụng.');
+    const result = { message: 'Nếu email có tài khoản, bạn sẽ nhận được liên kết đặt lại mật khẩu.' };
+    const waitForResponse = new Promise<void>((resolve) => setTimeout(resolve, 5500));
+    const user = await this.usersRepository.findByEmail(parsed.data);
+    if (!user || user.role !== 'customer' || user.status !== 'active') {
+      await waitForResponse;
+      return result;
+    }
+    const token = randomBytes(32).toString('hex');
+    await this.usersRepository.savePasswordReset?.(user.id, createHash('sha256').update(token).digest('hex'),
+      new Date(Date.now() + 15 * 60 * 1000));
+    resetUrl.hash = new URLSearchParams({ reset: token }).toString();
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from, to: [user.email], subject: 'Đặt lại mật khẩu Mây & Len',
+          text: `Liên kết đặt lại mật khẩu có hiệu lực trong 15 phút: ${resetUrl}. Nếu bạn không yêu cầu, hãy bỏ qua email này.`,
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) this.logger.warn(`Password reset mail failed: HTTP ${response.status}`);
+    } catch {
+      this.logger.warn('Password reset mail could not reach the provider');
+    }
+    await waitForResponse;
+    return result;
+  }
+
+  async passwordResetStatus(token: unknown) {
+    const parsed = z.string().regex(/^[0-9a-f]{64}$/).safeParse(token);
+    if (!parsed.success || !await this.usersRepository.hasValidPasswordReset?.(
+      createHash('sha256').update(parsed.data).digest('hex'),
+    )) {
+      throw new BadRequestException('Liên kết đã hết hạn hoặc đã được sử dụng.');
+    }
+    return { valid: true };
+  }
+
+  async confirmPasswordReset(body: unknown) {
+    const parsed = z.object({ token: z.string().regex(/^[0-9a-f]{64}$/), password: z.string().min(8).max(128) }).safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Liên kết hoặc mật khẩu mới không hợp lệ.');
+    const tokenHash = createHash('sha256').update(parsed.data.token).digest('hex');
+    if (!await this.usersRepository.consumePasswordReset?.(tokenHash, hashPassword(parsed.data.password))) {
+      throw new BadRequestException('Liên kết đã hết hạn hoặc đã được sử dụng.');
+    }
+    return { message: 'Đã đặt lại mật khẩu. Bạn có thể đăng nhập bằng mật khẩu mới.' };
   }
 
   async listUsers(): Promise<{ items: UserProfile[] }> {

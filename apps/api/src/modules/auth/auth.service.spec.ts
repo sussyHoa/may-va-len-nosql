@@ -1,5 +1,5 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
 import type { UsersRepositoryPort } from './users.repository.js';
 
@@ -21,6 +21,29 @@ class InMemoryUsersRepository implements UsersRepositoryPort {
 
   async findById(id: string) {
     return this.users.find((u) => u.id === id) ?? null;
+  }
+
+  private resetTokens = new Map<string, { id: string; expiresAt: Date }>();
+
+  async savePasswordReset(id: string, tokenHash: string, expiresAt: Date) {
+    for (const [hash, reset] of this.resetTokens) {
+      if (reset.id === id) this.resetTokens.delete(hash);
+    }
+    this.resetTokens.set(tokenHash, { id, expiresAt });
+  }
+
+  async hasValidPasswordReset(tokenHash: string) {
+    const reset = this.resetTokens.get(tokenHash);
+    return Boolean(reset && reset.expiresAt > new Date());
+  }
+
+  async consumePasswordReset(tokenHash: string, passwordHash: string) {
+    const reset = this.resetTokens.get(tokenHash);
+    if (!reset || reset.expiresAt <= new Date()) return false;
+    const user = await this.findById(reset.id);
+    if (!user || !this.resetTokens.delete(tokenHash)) return false;
+    user.passwordHash = passwordHash;
+    return true;
   }
 
   async findAll() {
@@ -92,6 +115,47 @@ describe('AuthService', () => {
         email: 'thuha@email.com',
         password: 'wrong-password',
       }),
-    ).rejects.toThrow(UnauthorizedException);
+    ).rejects.toThrow(new UnauthorizedException('Email hoặc mật khẩu không chính xác'));
+    await expect(service.login({ email: 'unknown@example.invalid', password: 'wrong-password' }))
+      .rejects.toThrow(new UnauthorizedException('Email hoặc mật khẩu không chính xác'));
   });
+});
+
+it('resets the password from the emailed URL and rejects reusing or expiring the link', async () => {
+  const service = new AuthService(new InMemoryUsersRepository());
+  const email = 'preview-test@example.invalid';
+  await service.register({ email, fullName: 'Preview test', password: 'initial-password' });
+  vi.useFakeTimers();
+  vi.stubEnv('AUTH_RESET_ORIGIN', 'https://preview.example.invalid');
+  vi.stubEnv('AUTH_RESET_FROM', 'test@example.invalid');
+  vi.stubEnv('RESEND_API_KEY', 'fake-key');
+  const send = vi.fn(async (_url: string, _options?: RequestInit) => Response.json({ id: 'fake-delivery' }));
+  vi.stubGlobal('fetch', send);
+  try {
+    async function requestToken() {
+      const request = service.requestPasswordReset(email);
+      await vi.advanceTimersByTimeAsync(5500);
+      await request;
+      const body = JSON.parse(String(send.mock.lastCall?.[1]?.body)) as { to: string[]; text: string };
+      expect(body.to).toEqual([email]);
+      const token = /#reset=([0-9a-f]{64})/.exec(body.text)?.[1];
+      expect(token).toBeTruthy();
+      return token;
+    }
+    const token = await requestToken();
+    await expect(service.passwordResetStatus(token)).resolves.toEqual({ valid: true });
+    await expect(service.confirmPasswordReset({ token, password: 'changed-password' })).resolves.toHaveProperty('message');
+    await expect(service.passwordResetStatus(token)).rejects.toThrow('đã hết hạn');
+    await expect(service.confirmPasswordReset({ token, password: 'another-password' })).rejects.toThrow('đã hết hạn');
+    await expect(service.login({ email, password: 'initial-password' })).rejects.toThrow(UnauthorizedException);
+    await expect(service.login({ email, password: 'changed-password' })).resolves.toMatchObject({ user: { email } });
+    const expiredToken = await requestToken();
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    await expect(service.passwordResetStatus(expiredToken)).rejects.toThrow('đã hết hạn');
+    await expect(service.confirmPasswordReset({ token: expiredToken, password: 'another-password' })).rejects.toThrow('đã hết hạn');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

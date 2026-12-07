@@ -1,5 +1,6 @@
 import { Module, OnModuleInit, Inject } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AuthAttempt, AuthAttemptSchema, AuthAttemptsService } from './auth-attempts.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService, DEMO_ADMIN_PASSWORD, hashPassword } from './auth.service.js';
 import { User, UserSchema } from './user.schema.js';
@@ -10,7 +11,7 @@ import {
 } from './users.repository.js';
 
 @Module({
-  imports: [MongooseModule.forFeature([{ name: User.name, schema: UserSchema }])],
+  imports: [MongooseModule.forFeature([{ name: User.name, schema: UserSchema }, { name: AuthAttempt.name, schema: AuthAttemptSchema }])],
   controllers: [AuthController],
   providers: [
     MongooseUsersRepository,
@@ -19,6 +20,7 @@ import {
       useExisting: MongooseUsersRepository,
     },
     AuthService,
+    AuthAttemptsService,
   ],
   exports: [AuthService, USERS_REPOSITORY],
 })

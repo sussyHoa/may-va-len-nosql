@@ -65,7 +65,8 @@ function toOrderDetail(doc: Order & { _id: unknown }): OrderDetail {
     userId: doc.userId,
     customerEmail: doc.customerEmail,
     status: doc.status,
-    paymentMethod: doc.paymentMethod === 'VNPAY_QR' ? 'VNPAY_QR' : 'COD',
+    paymentMethod: doc.paymentMethod ?? 'COD',
+    bankTransfer: doc.bankTransfer,
     paymentStatus: doc.paymentStatus ?? (doc.status === 'COMPLETED' && doc.paymentMethod !== 'VNPAY_QR'
       ? 'PAID' : undefined),
     shippingAddress: doc.shippingAddress,
@@ -367,7 +368,11 @@ export class MongooseOrdersRepository implements OrdersRepositoryPort {
 
     const setPayload: Record<string, unknown> = { status };
     if (status === 'SHIPPING') setPayload.trackingNumber = meta?.trackingNumber;
-    if (status === 'COMPLETED' && existing.paymentMethod !== 'VNPAY_QR') {
+    if (status === 'CONFIRMED' && existing.paymentMethod === 'BANK_TRANSFER') {
+      setPayload.paymentStatus = 'PAID';
+      historyEntry.note = 'Cửa hàng đã đối soát và xác nhận nhận tiền chuyển khoản';
+    }
+    if (status === 'COMPLETED' && (existing.paymentMethod ?? 'COD') === 'COD') {
       setPayload.paymentStatus = 'PAID';
     }
     if (meta?.craftingAssignedTo) {

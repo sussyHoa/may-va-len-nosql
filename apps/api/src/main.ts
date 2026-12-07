@@ -29,6 +29,7 @@ function loadRootEnvFile(): void {
 
 export function configureApiApp(app: INestApplication): INestApplication {
   (app as NestExpressApplication).useBodyParser('json', { limit: '1100kb' });
+  if (process.env.AUTH_TRUST_PROXY === '1') (app as NestExpressApplication).set('trust proxy', 1);
   app.setGlobalPrefix('api/v1');
   app.enableCors({
     origin: true,

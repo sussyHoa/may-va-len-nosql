@@ -29,6 +29,9 @@ export class Order {
   @Prop({ type: String, required: true, default: 'COD' })
   paymentMethod!: PaymentMethod;
 
+  @Prop({ type: Object })
+  bankTransfer?: { bank: string; accountNumber: string; accountName: string; qrPayload?: string };
+
   @Prop({ type: String })
   paymentStatus?: PaymentStatus;
 
